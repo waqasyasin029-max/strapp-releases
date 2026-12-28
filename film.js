@@ -30,11 +30,11 @@ const Film = (() => {
     const seconds = Math.min(el.duration, LONG), count = Math.max(2, Math.floor(seconds * FPS)), w = Math.min(WIDE, el.videoWidth), h = Math.round(w * el.videoHeight / el.videoWidth);
     const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
     const mask = g.createLinearGradient(0, 0, 0, h); [[0, 0], [0.09, 0.2], [0.22, 0.85], [0.3, 1], [0.95, 1], [1, 0]].forEach(([p, a]) => mask.addColorStop(p, `rgba(0,0,0,${a})`));
-    const parts = [str(1, '2.0.0'), bytes(2, join([flt(1, w), flt(2, h), num(3, FPS), num(4, count)]))], layers = [];
+    const shots = [], wanted = [0.3, 0.45, 0.6, 0.72, 0.85].map((p) => Math.min(count - 1, Math.round(p * count))), parts = [str(1, '2.0.0'), bytes(2, join([flt(1, w), flt(2, h), num(3, FPS), num(4, count)]))], layers = [];
     const layout = bytes(2, join([flt(3, w), flt(4, h)])), place = bytes(3, join([flt(1, 1), flt(4, 1)])), none = new Uint8Array(0);
     for (let i = 0; i < count; i++) {
       el.currentTime = Math.min(i / FPS + 0.001, el.duration - 0.02); await once(el, 'seeked');
-      g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h); g.drawImage(el, 0, 0, w, h); g.globalCompositeOperation = 'destination-in'; g.fillStyle = mask; g.fillRect(0, 0, w, h);
+      g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h); g.drawImage(el, 0, 0, w, h); if (wanted.includes(i)) shots.push(await new Promise((ok) => c.toBlob(ok, 'image/png'))); g.globalCompositeOperation = 'destination-in'; g.fillStyle = mask; g.fillRect(0, 0, w, h);
       const b = await new Promise((ok) => c.toBlob(ok, 'image/webp', 0.72));
       if (b.type !== 'image/webp') throw new Error('Please open the dashboard in Chrome to add a video');
       const k = 'f' + String(i).padStart(3, '0'), alpha = Math.min(1, (i + 1) / 6, (count - i) / 8);
@@ -48,7 +48,30 @@ const Film = (() => {
     URL.revokeObjectURL(el.src);
     const packed = new Blob([join([...parts, ...layers])]).stream().pipeThrough(new CompressionStream('deflate'));
     say(100);
-    return { file: new Blob([await new Response(packed).arrayBuffer()]), sound: !!mp3, seconds: count / FPS, cut: el.duration > LONG + 0.1 };
+    return { file: new Blob([await new Response(packed).arrayBuffer()]), sound: !!mp3, shots, seconds: count / FPS, cut: el.duration > LONG + 0.1 };
   }
-  return { make };
+  /// Pictures out of an SVGA file: a few of its moments, drawn as the app draws them.
+  async function shots(file) {
+    const raw = new Uint8Array(await new Response(file.stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()), text = new TextDecoder();
+    const fields = function* (b) { let i = 0; const v = () => { let r = 0, m = 1, c; do { c = b[i++]; r += (c & 127) * m; m *= 128; } while (c > 127); return r; }; while (i < b.length) { const k = v(), f = k >>> 3, w = k & 7; if (w === 0) yield [f, v()]; else if (w === 5) { yield [f, new DataView(b.buffer, b.byteOffset + i, 4).getFloat32(0, true)]; i += 4; } else if (w === 1) { i += 8; } else if (w === 2) { const n = v(); yield [f, b.subarray(i, i + n)]; i += n; } else return; } };
+    const pics = {}, layers = []; let W = 0, H = 0, count = 1;
+    for (const [f, b] of fields(raw)) {
+      if (f === 2) for (const [k, x] of fields(b)) { if (k === 1) W = x; if (k === 2) H = x; if (k === 4) count = x; }
+      if (f === 3) { let k = '', d = null; for (const [a, x] of fields(b)) a === 1 ? k = text.decode(x) : d = x; pics[k] = d; }
+      if (f === 4) { const l = { k: '', f: [] }; for (const [a, x] of fields(b)) { if (a === 1) l.k = text.decode(x); if (a === 2) l.f.push(x); } layers.push(l); }
+    }
+    const out = [], opened = {}, big = Math.min(1, 900 / Math.max(W, H));
+    for (const p of [0.3, 0.45, 0.6, 0.72, 0.85]) {
+      const at = Math.min(count - 1, Math.round(p * count)), c = document.createElement('canvas'); c.width = Math.round(W * big); c.height = Math.round(H * big); const g = c.getContext('2d');
+      for (const l of layers) {
+        const o = l.f[at] && Object.fromEntries(fields(l.f[at])); if (!o || !(o[1] > 0) || !pics[l.k]) continue;
+        const box = Object.fromEntries(o[2] ? fields(o[2]) : []), t = Object.fromEntries(o[3] ? fields(o[3]) : []);
+        try { opened[l.k] ??= await createImageBitmap(new Blob([pics[l.k]])); } catch (_) { continue; }
+        g.setTransform(big, 0, 0, big, 0, 0); g.transform(t[1] ?? 0, t[2] ?? 0, t[3] ?? 0, t[4] ?? 0, t[5] ?? 0, t[6] ?? 0); g.globalAlpha = Math.min(1, o[1]); g.drawImage(opened[l.k], box[1] ?? 0, box[2] ?? 0, box[3] ?? 0, box[4] ?? 0);
+      }
+      out.push(await new Promise((ok) => c.toBlob(ok, 'image/png')));
+    }
+    return out;
+  }
+  return { make, shots };
 })();

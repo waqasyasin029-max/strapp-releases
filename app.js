@@ -103,7 +103,7 @@ const pages = {
   },
   async Store() {
     const c = S.data.c = await call('catalog'), list = c.items.filter((i) => i.kind === S.kind);
-    frame('', `${tabs(KINDS.map((k, i) => [String(i), k]), String(S.kind), 'kind')}<div class="grid">${S.kind === 2 ? '' : `<label class="drop" data-drop="items"><input type="file" accept="image/png,image/webp,image/jpeg" multiple><b>Add ${esc(KINDS[S.kind].toLowerCase())}</b><small>Drop pictures here, many at once. PNG or WebP</small></label>`}${list.map((i) => `<div class="tile ${i.active ? '' : 'off'}" data-id="${i.id}"><span class="t"><span>${i.builtin ? '' : 'Added by you'}</span>${sw(i.active, 'itemOn', i.name + ' in the store')}</span><img class="p" src="${esc(itemPic(i))}" alt=""><b>${esc(i.name)}</b><span class="x"><span>${money('coins', n(i.price))} <small>/ 7 days</small></span><button class="btn two s" data-do="item">Change</button></span></div>`).join('')}</div>${S.kind === 2 ? '<small>Mic waves are drawn by the app, so new ones need a new build. You can change names and prices, and switch them off.</small>' : ''}`);
+    frame('', `${tabs(KINDS.map((k, i) => [String(i), k]), String(S.kind), 'kind')}<div class="grid">${S.kind === 2 ? '' : `<label class="drop" data-drop="items"><input type="file" accept="image/png,image/webp,image/jpeg" multiple><b>Add ${esc(KINDS[S.kind].toLowerCase())}</b><small>Drop pictures here, many at once. The background goes and the size is set by itself</small></label>`}${list.map((i) => `<div class="tile ${i.active ? '' : 'off'}" data-id="${i.id}"><span class="t"><span>${i.builtin ? '' : 'Added by you'}</span>${sw(i.active, 'itemOn', i.name + ' in the store')}</span><img class="p" src="${esc(itemPic(i))}" alt=""><b>${esc(i.name)}</b><span class="x"><span>${money('coins', n(i.price))} <small>/ 7 days</small></span><button class="btn two s" data-do="item">Change</button></span></div>`).join('')}</div>${S.kind === 2 ? '<small>Mic waves are drawn by the app, so new ones need a new build. You can change names and prices, and switch them off.</small>' : ''}`);
   },
   async Withdraw() {
     const { payouts } = await call('payouts'); S.waiting = payouts.filter((w) => w.status === 'Waiting').length;
@@ -149,29 +149,67 @@ const pills = (name, list, on) => `<div class="pills" data-pills="${name}">${lis
 const picked = (f, name) => $(`[data-pills=${name}] .on`, f).dataset.k;
 const field = (label, name, value = '', more = '') => `<label class="f">${label}<input name="${name}" value="${esc(value)}" ${more}></label>`;
 const whole = (t) => { const x = Number(String(t).replace(/[,\s]/g, '')); if (!Number.isInteger(x) || x < 0) throw new Error('Write a whole number'); return x; };
-const drop = (what, title, text) => `<label class="drop" data-drop="${what}"><input type="file" accept="${what === 'show' ? '.svga,video/mp4,video/webm,video/quicktime' : 'image/png,image/webp,image/jpeg'}"><b>${title}</b><small>${text}</small></label>`;
+const drop = (what, title, text, shape = 'round') => `<label class="drop" data-drop="${what}" data-shape="${shape}"><input type="file" accept="${what === 'show' ? '.svga,video/mp4,video/webm,video/quicktime' : 'image/png,image/webp,image/jpeg'}"><b>${title}</b><small>${text}</small></label>`;
 
 function paint(v) { const old = S.data.c.settings.colour; run(async () => { await call('setting', { key: 'colour', value: v }); await show(); note('The colour changed in the app', async () => { await call('setting', { key: 'colour', value: old }); await show(); }); }); }
-const files = {}; // what was dropped into the open popup: name on the server
+// What was dropped into the open popup. It goes to the server when saved.
+const files = {};
+const SHAPE = ['round', 'frame', 'free', 'free', 'room', 'free']; // by kind of Store item
+const tidy = (f) => { const t = f.name.replace(/\.\w+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 30); return t.length < 2 ? 'New item' : t; };
+
+/// Pictures being made ready, with a look at each, a switch and a slider.
+async function studio(host, list, shape, names = false) {
+  const plain = shape === 'room'; let force = 50, turn = 0;
+  const jobs = list.map((src) => ({ src, away: true, blob: null }));
+  host.innerHTML = `<div class="studio">${jobs.map((j, i) => `<div class="job"><button type="button" class="look s-${shape}" data-i="${i}" aria-label="Background of picture ${i + 1}">${shape === 'frame' ? '<img src="img/avatar2.jpg" alt="">' : ''}<canvas></canvas></button>${names ? `<input name="n${i}" value="${esc(tidy(j.src))}" maxlength="30" aria-label="Name" required>` : ''}<small></small></div>`).join('')}</div>${plain ? '' : `<label class="f">How much background to remove<input type="range" min="10" max="100" value="50"></label><small>Tap a picture to keep its background, tap again to remove it.</small>`}`;
+  const one = async (j, i, my) => {
+    const box = $$('.job', host)[i], small = $('small', box);
+    try {
+      const m = await Cut.make(j.src, shape, { away: j.away, force }); if (my !== turn) return;
+      const c = $('canvas', box); c.width = m.canvas.width; c.height = m.canvas.height; c.getContext('2d').drawImage(m.canvas, 0, 0); j.blob = await Cut.file(m.canvas);
+      small.textContent = plain ? 'Size is right' : !j.away ? 'Background kept' : shape === 'frame' && !m.hole ? 'No opening for the face found. Move the slider' : m.gone ? 'Background removed, size is right' : 'No background, size is right';
+    } catch (_) { small.textContent = WHY['not a picture']; }
+  };
+  const all = async (only) => { const my = ++turn; host.dataset.busy = '1'; for (const [i, j] of jobs.entries()) if (only === undefined || only === i) { await one(j, i, my); if (my !== turn) return; } delete host.dataset.busy; };
+  host.onclick = (e) => { const b = e.target.closest('.look'); if (!b || plain) return; const i = Number(b.dataset.i); jobs[i].away = !jobs[i].away; run(() => all(i)); };
+  let wait; const range = $('input[type=range]', host); if (range) range.oninput = () => { force = Number(range.value); clearTimeout(wait); host.dataset.busy = '1'; wait = setTimeout(() => run(() => all()), 200); };
+  await all(); return jobs;
+}
+
 async function take(box, list) {
-  const what = box.dataset.drop, small = $('small', box);
+  const what = box.dataset.drop, small = $('small', box), pictures = list.filter((f) => /^image\/(png|webp|jpeg)$/.test(f.type));
   if (what === 'items') {
-    const all = list.filter((f) => /^image\/(png|webp|jpeg)$/.test(f.type)); if (!all.length) throw new Error(WHY['not a picture']);
-    const f = ask(`Add ${all.length} ${KINDS[S.kind].toLowerCase()} ${all.length === 1 ? 'item' : 'items'}`, `<small>Names come from the files. You can change them later.</small>${field('Price of each, for 7 days', 'price', '500', 'inputmode="numeric"')}`, 'Add to the store', async (f) => {
-      const price = whole(f.price.value); let k = 0;
-      for (const x of all) { $('.two-b .btn:not(.two)', f).textContent = `Adding ${++k} of ${all.length}`; const name = x.name.replace(/\.\w+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 30); await call('item', { kind: S.kind, name: name.length < 2 ? 'New item' : name, price, picture: await send('picture', x) }); }
-      note(`${all.length} added. The app has ${all.length === 1 ? 'it' : 'them'} now`);
+    if (!pictures.length) throw new Error(WHY['not a picture']);
+    let jobs = [];
+    const f = ask(`Add ${pictures.length} ${pictures.length === 1 ? 'item' : 'items'} to ${KINDS[S.kind].toLowerCase()}`, `<div class="host"></div>${field('Price of each, for 7 days', 'price', '500', 'inputmode="numeric" required')}`, 'Add to the store', async (f) => {
+      ready(); const price = whole(f.price.value); let k = 0;
+      for (const [i, j] of jobs.entries()) { if (!j.blob || j.done) continue; $('.two-b .btn:not(.two)', f).textContent = `Adding ${++k} of ${jobs.length}`; await call('item', { kind: S.kind, name: f.elements['n' + i].value.trim(), price, picture: await send('picture', j.blob) }); j.done = true; }
+      if (!k) throw new Error(WHY['not a picture']);
+      note(`${k} added. The app has ${k === 1 ? 'it' : 'them'} now`);
     });
-    return f;
+    jobs = await studio($('.host', f), pictures, SHAPE[S.kind], true); return;
   }
   const f = list[0]; if (!f) return;
-  files[what] = null; box.dataset.busy = '1'; small.textContent = 'Sending…';
+  if (what === 'picture') { if (!pictures.length) throw new Error(WHY['not a picture']); files.own = true; const host = $('#over .host'); files.jobs = await studio(host, [f], box.dataset.shape); small.textContent = f.name; $('#over .shots')?.remove(); return; }
+  files.show = null; box.dataset.busy = '1'; small.textContent = 'Reading…';
   try {
-    if (what === 'show' && f.type.startsWith('video/')) { const v = await Film.make(f, (p) => small.textContent = `Turning the video into an animation, ${p}%`); small.textContent = 'Sending…'; files.show = await send('show', v.file); small.textContent = `Ready, ${v.seconds.toFixed(1)} seconds${v.sound ? ' with sound' : ', no sound'}${v.cut ? '. Only the first 8 seconds are used' : ''}`; }
-    else { files[what] = await send(what === 'show' ? 'show' : 'picture', f); small.textContent = f.name; }
-    if (what !== 'show') { let i = $('img', box); if (!i) { i = new Image(); i.alt = ''; box.prepend(i); } i.src = URL.createObjectURL(f); }
-  } catch (e) { small.textContent = e.message; throw e; } finally { delete box.dataset.busy; }
+    let shots = [];
+    if (f.type.startsWith('video/')) { const v = await Film.make(f, (p) => small.textContent = `Turning the video into an animation, ${p}%`); files.show = v.file; shots = v.shots; small.textContent = `Ready, ${v.seconds.toFixed(1)} seconds${v.sound ? ' with sound' : ', no sound'}${v.cut ? '. Only the first 8 seconds are used' : ''}`; }
+    else { files.show = f; try { shots = await Film.shots(f); } catch (_) { throw new Error(WHY['not an animation']); } small.textContent = f.name; }
+    if (files.wantsPicture && !files.own) await fromShots(shots);
+  } catch (e) { files.show = null; small.textContent = e.message; throw e; } finally { delete box.dataset.busy; }
 }
+/// The gift's small picture out of its own animation: five to choose from.
+async function fromShots(shots) {
+  const host = $('#over .host'), made = []; for (const s of shots) made.push(await Cut.moment(s));
+  host.innerHTML = '<div class="shots stack"><b>Picture of the gift, from the animation</b><div class="studio"></div><small>Tap the one you like, or add your own picture above.</small></div>';
+  const row = $('.studio', host), pick = async (i) => { $$('.look', row).forEach((x, k) => x.classList.toggle('on', k === i)); files.jobs = [{ blob: await Cut.file(made[i]) }]; };
+  made.forEach((c, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = "look s-round"; b.setAttribute('aria-label', `Picture ${i + 1}`); b.append(c); b.onclick = () => pick(i); row.append(b); });
+  await pick(2);
+}
+const fresh = (more = {}) => { for (const k of Object.keys(files)) delete files[k]; Object.assign(files, more); };
+const sentPicture = async () => files.jobs?.[0]?.blob ? { picture: await send('picture', files.jobs[0].blob) } : {};
+const sentShow = async () => files.show ? { show: await send('show', files.show) } : {};
 const ready = () => { if ($('[data-busy]')) throw new Error('Wait until the file is ready'); };
 
 const doing = {
@@ -196,26 +234,27 @@ const doing = {
   paid: (b, id, w) => { ask('Have you sent the money?', '<small>The user sees Paid. This cannot be undone.</small>', 'Yes, mark as paid', async () => { await call('payout', { id: w, pay: true }); note('Marked as paid'); }); },
   refuse: (b, id, w) => { ask('Refuse this withdraw?', '<small>The diamonds go back to the user.</small>', 'Refuse', async () => { await call('payout', { id: w, pay: false }); note('Refused. The diamonds are back'); }, { red: true }); },
   gift: (b) => {
-    const id = Number(b.closest('.tile')?.dataset.id) || 0, g = S.data.c.gifts.find((x) => x.id === id), entry = (g?.kind ?? S.gtab) === 'entry'; files.picture = files.show = null;
-    ask(g ? g.name : entry ? 'Add a VIP entry' : 'Add a gift', `${field('Name', 'name', g?.name, 'required maxlength="30"')}${entry ? field('From which VIP level, 1 to 7', 'vip', g?.vip || 1, 'inputmode="numeric" required') : field('Price in coins', 'price', g?.price, 'inputmode="numeric" required')}<div class="row">${entry ? '' : drop('picture', g ? 'New picture' : 'Picture', 'PNG or WebP')}${drop('show', g?.show ? 'New animation' : 'Animation', entry ? 'SVGA or a video' : 'SVGA or a video. Leave empty for a small gift')}</div><div class="line"><span><b>Play with sound</b></span>${sw(g?.sound ?? true, 'flip', 'Play with sound')}</div>${g && !g.builtin ? '<button type="button" class="btn bad" data-do="removeGift" data-k="' + g.id + '">Remove for good</button>' : ''}`, g ? 'Save' : entry ? 'Add VIP entry' : 'Add gift', async (f) => {
+    const id = Number(b.closest('.tile')?.dataset.id) || 0, g = S.data.c.gifts.find((x) => x.id === id), entry = (g?.kind ?? S.gtab) === 'entry'; fresh({ wantsPicture: !entry });
+    ask(g ? g.name : entry ? 'Add a VIP entry' : 'Add a gift', `${field('Name', 'name', g?.name, 'required maxlength="30"')}${entry ? field('From which VIP level, 1 to 7', 'vip', g?.vip || 1, 'inputmode="numeric" required') : field('Price in coins', 'price', g?.price, 'inputmode="numeric" required')}<div class="row">${drop('show', g?.show ? 'New animation' : 'Animation', entry ? 'SVGA or a video' : 'SVGA or a video. Its picture is made by itself')}${entry ? '' : drop('picture', g ? 'New picture' : 'Own picture', 'Only for a gift without animation, or if you want another one')}</div><div class="host"></div><div class="line"><span><b>Play with sound</b></span>${sw(g?.sound ?? true, 'flip', 'Play with sound')}</div>${g && !g.builtin ? '<button type="button" class="btn bad" data-do="removeGift" data-k="' + g.id + '">Remove for good</button>' : ''}`, g ? 'Save' : entry ? 'Add VIP entry' : 'Add gift', async (f) => {
       ready();
-      if (!g && !entry && !files.picture) throw new Error('Add a picture');
+      if (!g && !entry && !files.jobs?.[0]?.blob) throw new Error('Add an animation or a picture');
       if (!g && entry && !files.show) throw new Error('Add the animation');
-      await call('gift', { ...(g ? { id } : { kind: entry ? 'entry' : 'gift' }), ...(!g || f.name.value.trim() !== g.name ? { name: f.name.value.trim() } : {}), ...(entry ? { vip: whole(f.vip.value) } : { price: whole(f.price.value) }), ...(files.picture ? { picture: files.picture } : {}), ...(files.show ? { show: files.show } : {}), sound: $('.sw', f).getAttribute('aria-checked') === 'true' });
+      await call('gift', { ...(g ? { id } : { kind: entry ? 'entry' : 'gift' }), ...(!g || f.name.value.trim() !== g.name ? { name: f.name.value.trim() } : {}), ...(entry ? { vip: whole(f.vip.value) } : { price: whole(f.price.value) }), ...await sentPicture(), ...await sentShow(), sound: $('.sw', f).getAttribute('aria-checked') === 'true' });
       note(g ? 'Saved. The app has it now' : 'Added. The app has it now');
     });
     $('#over form').elements.name.focus();
   },
   removeGift: (b) => { const id = Number(b.dataset.k); ask('Remove this gift for good?', '<small>It goes away from the app and cannot come back. You can switch it off instead.</small>', 'Remove', async () => { await call('remove', { what: 'gift', id }); note('Removed'); }, { red: true }); },
   giftOn: async (b) => { const id = Number(b.closest('.tile').dataset.id), on = b.getAttribute('aria-checked') !== 'true', g = S.data.c.gifts.find((x) => x.id === id), put = async (v) => { await call('gift', { id, active: v }); await show(); }; doing.flip(b); await put(on); note(`${g.name} is ${on ? 'back in' : 'gone from'} the app`, () => put(!on)); },
-  item: (b) => { const id = Number(b.closest('.tile').dataset.id), i = S.data.c.items.find((x) => x.id === id); files.picture = null; ask(i.name, `${field('Name', 'name', i.name, 'required maxlength="30"')}${field('Price for 7 days, in coins', 'price', i.price, 'inputmode="numeric" required')}<small>30 days cost 3 times, forever costs 10 times.</small>${i.kind === 2 ? '' : drop('picture', 'New picture', 'PNG or WebP')}${i.builtin ? '' : '<button type="button" class="btn bad" data-do="removeItem" data-k="' + i.id + '">Remove for good</button>'}`, 'Save', async (f) => { ready(); await call('item', { id, name: f.elements.name.value.trim(), price: whole(f.price.value), ...(files.picture ? { picture: files.picture } : {}) }); note('Saved. The app has it now'); }); },
+  item: (b) => { const id = Number(b.closest('.tile').dataset.id), i = S.data.c.items.find((x) => x.id === id); fresh(); ask(i.name, `${field('Name', 'name', i.name, 'required maxlength="30"')}${field('Price for 7 days, in coins', 'price', i.price, 'inputmode="numeric" required')}<small>30 days cost 3 times, forever costs 10 times.</small>${i.kind === 2 ? '' : `${i.picture && i.kind !== 4 ? `<button type="button" class="btn two" data-do="refit" data-k="${esc(i.picture)}" data-shape="${SHAPE[i.kind]}">Remove background and fit the size</button>` : ''}${drop('picture', 'New picture', 'PNG or WebP. The background goes by itself', SHAPE[i.kind])}<div class="host"></div>`}${i.builtin ? '' : '<button type="button" class="btn bad" data-do="removeItem" data-k="' + i.id + '">Remove for good</button>'}`, 'Save', async (f) => { ready(); await call('item', { id, name: f.elements.name.value.trim(), price: whole(f.price.value), ...await sentPicture() }); note('Saved. The app has it now'); }); },
+  refit: async (b) => { const r = await fetch(pic(b.dataset.k)); if (!r.ok) throw new Error('The picture did not open. Try again'); files.jobs = await studio($('#over .host'), [await r.blob()], b.dataset.shape); },
   removeItem: (b) => { const id = Number(b.dataset.k); ask('Remove this item for good?', '<small>People who bought it lose it too. You can switch it off instead: then they keep it.</small>', 'Remove', async () => { await call('remove', { what: 'item', id }); note('Removed'); }, { red: true }); },
   itemOn: async (b) => { const id = Number(b.closest('.tile').dataset.id), on = b.getAttribute('aria-checked') !== 'true', i = S.data.c.items.find((x) => x.id === id), put = async (v) => { await call('item', { id, active: v }); await show(); }; doing.flip(b); await put(on); note(`${i.name} is ${on ? 'back in' : 'gone from'} the store`, () => put(!on)); },
   share: () => { ask('How much of a gift does the host get?', field('Percent, as diamonds', 'v', S.data.c.settings.giftShare ?? 50, 'inputmode="numeric"'), 'Save', async (f) => { const v = whole(f.v.value); if (v > 100) throw new Error('100 is the most'); await call('setting', { key: 'giftShare', value: v }); note('Saved'); }); },
   colour: (b) => paint(b.dataset.k),
   feature: async (b) => { const k = b.closest('[data-k]').dataset.k, old = S.data.c.settings.features, on = !old[k], t = FEATURES.find((x) => x[0] === k)[1], put = async (v) => { const now = (await call('catalog')).settings.features; await call('setting', { key: 'features', value: { ...now, [k]: v } }); await show(); }; doing.flip(b); await put(on); note(`${t}: ${on ? 'on' : 'off'}`, () => put(!on)); },
   bannerOn: async (b) => { const i = Number(b.closest('[data-i]').dataset.i), list = structuredClone(S.data.c.settings.banners); list[i].on = !list[i].on; if (!list.some((x) => x.on)) throw new Error('One banner has to stay on'); doing.flip(b); await call('setting', { key: 'banners', value: list }); await show(); note(`${list[i].title}: ${list[i].on ? 'on' : 'off'}`); },
-  banner: (b) => { const i = Number(b.closest('[data-i]').dataset.i), x = S.data.c.settings.banners[i]; files.picture = null; ask('Change this banner', `${field('Title', 'title', x.title, 'required maxlength="24"')}${field('Button', 'button', x.button, 'required maxlength="20"')}<label class="f">Ground colour<input type="color" name="ground" value="${esc(x.ground)}"></label>${drop('picture', 'New picture', 'PNG or WebP, wide')}`, 'Save', async (f) => { ready(); const list = structuredClone(S.data.c.settings.banners); Object.assign(list[i], { title: f.title.value.trim(), button: f.button.value.trim(), ground: f.ground.value }, files.picture ? { picture: files.picture } : {}); await call('setting', { key: 'banners', value: list }); note('Saved. The app has it now'); }); },
+  banner: (b) => { const i = Number(b.closest('[data-i]').dataset.i), x = S.data.c.settings.banners[i]; fresh(); ask('Change this banner', `${field('Title', 'title', x.title, 'required maxlength="24"')}${field('Button', 'button', x.button, 'required maxlength="20"')}<label class="f">Ground colour<input type="color" name="ground" value="${esc(x.ground)}"></label>${drop('picture', 'New picture', 'PNG or WebP, wide', 'room')}<div class="host"></div>`, 'Save', async (f) => { ready(); const list = structuredClone(S.data.c.settings.banners); Object.assign(list[i], { title: f.elements.title.value.trim(), button: f.button.value.trim(), ground: f.ground.value }, await sentPicture()); await call('setting', { key: 'banners', value: list }); note('Saved. The app has it now'); }); },
   minBuild: () => { ask('Oldest version allowed', `${field('Build number, 0 lets every version open', 'v', S.data.c.settings.minBuild, 'inputmode="numeric"')}<small>0.12.0 is build 16. Do not write a number that is not online yet, or nobody can open the app.</small>`, 'Save', async (f) => { await call('setting', { key: 'minBuild', value: whole(f.v.value) }); note('Saved'); }); },
 };
 function coins(b, id, sign) {
