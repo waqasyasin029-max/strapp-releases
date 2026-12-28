@@ -14,7 +14,7 @@ const Film = (() => {
   async function sound(file, seconds) {
     try {
       const ctx = new AudioContext({ sampleRate: 44100 }), a = await ctx.decodeAudioData(await file.arrayBuffer()); ctx.close();
-      if (!window.lamejs) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
+      if (!window.lamejs) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js'; s.integrity = 'sha384-xuasJXVcyv3hZq0eYpelEkBC8l4yufatZXDsKuyCU2rqfhDCb+ftuE/mSfZAteiK'; s.crossOrigin = 'anonymous'; s.onload = ok; s.onerror = no; document.head.append(s); });
       const n = Math.min(a.length, Math.round(seconds * a.sampleRate)), pcm = new Int16Array(n), ch = [...Array(a.numberOfChannels).keys()].map((c) => a.getChannelData(c)), tail = a.sampleRate * 0.5;
       for (let i = 0; i < n; i++) { let x = 0; for (const c of ch) x += c[i]; x = x / ch.length * Math.min(1, (n - i) / tail); pcm[i] = Math.max(-1, Math.min(1, x)) * 32767; }
       const mp3 = new lamejs.Mp3Encoder(1, a.sampleRate, 96), out = [];
