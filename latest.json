@@ -1,6 +1,6 @@
 {
-  "build": 12,
-  "version": "0.9.0",
-  "notes": "Naya Me screen, asli 1v1 PK, room ko chhota karna, room modes, voice changer, banks ki list aur baqi saari screens",
-  "apk": "strapp-0.9.0.apk"
+  "build": 13,
+  "version": "0.10.0",
+  "notes": "PK mein dono ki video ka fix. PK ki dawat ab har screen par. Room mein PK button. Fire Phoenix animation awaz ke saath. Search ka natija tabs ke neeche.",
+  "apk": "strapp-0.10.0.apk"
 }
