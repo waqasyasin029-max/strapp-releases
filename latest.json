@@ -1,6 +1,6 @@
 {
-  "build": 13,
-  "version": "0.10.0",
-  "notes": "PK mein dono ki video ka fix. PK ki dawat ab har screen par. Room mein PK button. Fire Phoenix animation awaz ke saath. Search ka natija tabs ke neeche.",
-  "apk": "strapp-0.10.0.apk"
+  "build": 14,
+  "version": "0.11.0",
+  "notes": "Naya video room: host bara, mehman qataar mein. Mehman request bhejta hai, host accept kare to video khulti hai. Audio room ki curved seats, host ke 16 controls aur speaker ka button. Room ka naam aur picture zaroori, wahi picture Home par. Naye Me, Message, Friends aur VIP screens. Har form batata hai ke kya reh gaya.",
+  "apk": "strapp-0.11.0.apk"
 }
