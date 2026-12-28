@@ -52,3 +52,4 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:60
 .shots .studio{flex-wrap:nowrap}.shots .look{flex:1 1 0;min-width:0;width:auto;height:78px}.shots .look canvas{height:78px}.shots .look.on{box-shadow:0 0 0 3px var(--plum)}label.f input[type=range]{padding:0;height:30px;background:none;accent-color:var(--plum)}#over .box{max-height:none}
 
 .mpic{width:84px;height:48px;border-radius:10px;object-fit:cover;flex:none}.grow{flex:1;min-width:0}.mtext{display:block;margin:3px 0;overflow-wrap:anywhere}
+.num{letter-spacing:.06em;font-size:17px}.two-s{white-space:nowrap}
