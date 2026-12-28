@@ -1,6 +1,6 @@
 {
-  "build": 8,
-  "version": "0.6.1",
-  "notes": "Live rooms ab STRAPP ke server se connect hote hain",
-  "apk": "strapp-0.6.1.apk"
+  "build": 9,
+  "version": "0.7.0",
+  "notes": "Naye rooms aur PK, Messages, Chat aur Me ka naya design, VIP chat frames",
+  "apk": "strapp-0.7.0.apk"
 }
