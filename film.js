@@ -51,27 +51,88 @@ const Film = (() => {
     return { file: new Blob([await new Response(packed).arrayBuffer()]), sound: !!mp3, shots, seconds: count / FPS, cut: el.duration > LONG + 0.1 };
   }
   /// Pictures out of an SVGA file: a few of its moments, drawn as the app draws them.
-  async function shots(file) {
-    const raw = new Uint8Array(await new Response(file.stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()), text = new TextDecoder();
-    const fields = function* (b) { let i = 0; const v = () => { let r = 0, m = 1, c; do { c = b[i++]; r += (c & 127) * m; m *= 128; } while (c > 127); return r; }; while (i < b.length) { const k = v(), f = k >>> 3, w = k & 7; if (w === 0) yield [f, v()]; else if (w === 5) { yield [f, new DataView(b.buffer, b.byteOffset + i, 4).getFloat32(0, true)]; i += 4; } else if (w === 1) { i += 8; } else if (w === 2) { const n = v(); yield [f, b.subarray(i, i + n)]; i += n; } else return; } };
-    const pics = {}, layers = []; let W = 0, H = 0, count = 1;
+  const inflate = async (file) => { try { return new Uint8Array(await new Response(file.stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); } catch (_) { throw new Error('This is not an SVGA 2 file'); } };
+  const pack = async (parts) => new Blob([await new Response(new Blob([join(parts)]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer()]);
+  const text = new TextDecoder();
+  function* fields(b) { let i = 0; const v = () => { let r = 0, m = 1, c; do { c = b[i++]; r += (c & 127) * m; m *= 128; } while (c > 127); return r; }; while (i < b.length) { const k = v(), f = k >>> 3, w = k & 7; if (w === 0) yield [f, v()]; else if (w === 5) { yield [f, new DataView(b.buffer, b.byteOffset + i, 4).getFloat32(0, true)]; i += 4; } else if (w === 1) { i += 8; } else if (w === 2) { const n = v(); yield [f, b.subarray(i, i + n)]; i += n; } else return; } }
+  const place_ = (o) => { if (!o[3]) return [1, 0, 0, 1, 0, 0]; const t = Object.fromEntries(fields(o[3])); return [1, 2, 3, 4, 5, 6].map((k) => t[k] ?? 0); };
+
+  /// Opens an SVGA file: its size and speed, and a way to draw any moment.
+  async function read(file) {
+    const raw = await inflate(file), pics = {}, layers = [], opened = {}; let W = 0, H = 0, count = 1, fps = 20, drawn = false;
     for (const [f, b] of fields(raw)) {
-      if (f === 2) for (const [k, x] of fields(b)) { if (k === 1) W = x; if (k === 2) H = x; if (k === 4) count = x; }
+      if (f === 2) for (const [k, x] of fields(b)) { if (k === 1) W = x; if (k === 2) H = x; if (k === 3) fps = x; if (k === 4) count = x; }
       if (f === 3) { let k = '', d = null; for (const [a, x] of fields(b)) a === 1 ? k = text.decode(x) : d = x; pics[k] = d; }
-      if (f === 4) { const l = { k: '', f: [] }; for (const [a, x] of fields(b)) { if (a === 1) l.k = text.decode(x); if (a === 2) l.f.push(x); } layers.push(l); }
+      if (f === 4) { const l = { k: '', f: [] }; for (const [a, x] of fields(b)) { if (a === 1) l.k = text.decode(x); if (a === 2) l.f.push(x); if (a === 3) drawn = true; } layers.push(l); }
     }
-    const out = [], opened = {}, big = Math.min(1, 900 / Math.max(W, H));
-    for (const p of [0.3, 0.45, 0.6, 0.72, 0.85]) {
-      const at = Math.min(count - 1, Math.round(p * count)), c = document.createElement('canvas'); c.width = Math.round(W * big); c.height = Math.round(H * big); const g = c.getContext('2d');
+    if (!(W > 0) || !(H > 0) || !layers.length) throw new Error('This is not an SVGA 2 file');
+    if (layers.some((l) => !pics[l.k])) drawn = true; // shapes or masks, which the app does not draw
+    const shot = async (at, most) => {
+      const big = Math.min(1, most / Math.max(W, H)), c = document.createElement('canvas'); c.width = Math.round(W * big); c.height = Math.round(H * big); const g = c.getContext('2d', { willReadFrequently: true });
       for (const l of layers) {
         const o = l.f[at] && Object.fromEntries(fields(l.f[at])); if (!o || !(o[1] > 0) || !pics[l.k]) continue;
-        const box = Object.fromEntries(o[2] ? fields(o[2]) : []), t = Object.fromEntries(o[3] ? fields(o[3]) : []);
+        const box = Object.fromEntries(o[2] ? fields(o[2]) : []);
         try { opened[l.k] ??= await createImageBitmap(new Blob([pics[l.k]])); } catch (_) { continue; }
-        g.setTransform(big, 0, 0, big, 0, 0); g.transform(t[1] ?? 0, t[2] ?? 0, t[3] ?? 0, t[4] ?? 0, t[5] ?? 0, t[6] ?? 0); g.globalAlpha = Math.min(1, o[1]); g.drawImage(opened[l.k], box[1] ?? 0, box[2] ?? 0, box[3] ?? 0, box[4] ?? 0);
+        g.setTransform(big, 0, 0, big, 0, 0); g.transform(...place_(o)); g.globalAlpha = Math.min(1, o[1]); g.drawImage(opened[l.k], box[1] ?? 0, box[2] ?? 0, box[3] ?? 0, box[4] ?? 0);
       }
-      out.push(await new Promise((ok) => c.toBlob(ok, 'image/png')));
-    }
+      return c;
+    };
+    return { raw, W, H, count, fps, drawn, shot };
+  }
+
+  /// Pictures out of an SVGA file: a few of its moments.
+  async function shots(file) {
+    const a = await read(file), out = [];
+    for (const p of [0.3, 0.45, 0.6, 0.72, 0.85]) { const c = await a.shot(Math.min(a.count - 1, Math.round(p * a.count)), 900); out.push(await new Promise((ok) => c.toBlob(ok, 'image/png'))); }
     return out;
   }
-  return { make, shots };
+
+  /// The same SVGA with everything moved and scaled: x' = k x + dx.
+  function moved(raw, k, dx, dy, S) {
+    const parts = [];
+    for (const [f, b] of fields(raw)) {
+      if (f === 1 || f === 3) parts.push(bytes(f, b));
+      if (f === 2) { let fps = 20, n = 1; for (const [a, x] of fields(b)) { if (a === 3) fps = x; if (a === 4) n = x; } parts.push(bytes(2, join([flt(1, S), flt(2, S), num(3, fps), num(4, n)]))); }
+      if (f === 4) {
+        const l = [];
+        for (const [a, x] of fields(b)) {
+          if (a !== 2) { l.push(bytes(a, x)); continue; }
+          const list = [...fields(x)], o = Object.fromEntries(list), t = place_(o), q = [];
+          for (const [p, y] of list) if (p !== 3) q.push(p === 1 ? flt(1, y) : bytes(p, y));
+          if (o[1] > 0) q.push(bytes(3, join([flt(1, t[0] * k), flt(2, t[1] * k), flt(3, t[2] * k), flt(4, t[3] * k), flt(5, t[4] * k + dx), flt(6, t[5] * k + dy)])));
+          l.push(bytes(2, join(q)));
+        }
+        parts.push(bytes(4, join(l)));
+      }
+    }
+    return parts;
+  }
+
+  /// A moving frame for a face, from an SVGA file or a video.
+  async function frame(file, { away, force }, say) {
+    const video = file.type.startsWith('video/'), S = 320; let grab, count, fps, a, el;
+    if (video) {
+      el = document.createElement('video'); el.muted = true; el.preload = 'auto'; el.src = URL.createObjectURL(file); await once(el, 'loadeddata');
+      fps = 12; count = Math.max(2, Math.min(36, Math.floor(el.duration * fps))); const s = Math.min(1, 460 / Math.max(el.videoWidth, el.videoHeight));
+      grab = async (i) => { el.currentTime = Math.min(i / fps + 0.001, el.duration - 0.02); await once(el, 'seeked'); const c = document.createElement('canvas'); c.width = Math.round(el.videoWidth * s); c.height = Math.round(el.videoHeight * s); c.getContext('2d', { willReadFrequently: true }).drawImage(el, 0, 0, c.width, c.height); return c; };
+    } else { a = await read(file); count = a.count; fps = a.fps; grab = (i) => a.shot(i, 460); }
+    const mid = Math.floor(count / 2), src = await grab(mid), wide = src.width, first = Cut.step(src, { away, force, size: S }), place = first.place;
+    if (!video && !first.gone) { // already see-through: only its size and place change
+      const u = wide / a.W, k = place.k * u * 2, show = await pack(moved(a.raw, k, place.x * 2, place.y * 2, S * 2)), frames = [];
+      for (let i = 0; i < count; i += Math.max(1, Math.round(count / 24))) frames.push(Cut.step(await a.shot(i, 460), { away: false, place, size: S }).canvas);
+      return { canvas: first.canvas, show, frames, every: 1000 * count / fps / frames.length, gone: false, hole: first.hole, drawn: a.drawn };
+    }
+    const skip = video ? 1 : Math.max(1, Math.ceil(count / 36)), list = []; for (let i = 0; i < count; i += skip) list.push(i);
+    const speed = Math.max(1, Math.round(fps / skip)), parts = [str(1, '2.0.0'), bytes(2, join([flt(1, S), flt(2, S), num(3, speed), num(4, list.length)]))], layers = [], frames = [];
+    const layout = bytes(2, join([flt(3, S), flt(4, S)])), still = bytes(3, join([flt(1, 1), flt(4, 1)])), none = new Uint8Array(0);
+    for (const [n, i] of list.entries()) {
+      const c = Cut.step(await grab(i), { away, force, place, size: S }).canvas, b = await new Promise((ok) => c.toBlob(ok, 'image/webp', 0.85)), key = 'f' + String(n).padStart(3, '0');
+      if (b.type !== 'image/webp') throw new Error('Please open the dashboard in Chrome to add this');
+      frames.push(c); parts.push(bytes(3, join([str(1, key), bytes(2, new Uint8Array(await b.arrayBuffer()))])));
+      layers.push(bytes(4, join([str(1, key), ...list.map((_, f) => bytes(2, f === n ? join([flt(1, 1), layout, still]) : none))]))); say(Math.round((n + 1) / list.length * 100));
+    }
+    if (el) URL.revokeObjectURL(el.src);
+    return { canvas: first.canvas, show: await pack([...parts, ...layers]), frames, every: 1000 / speed, gone: first.gone, hole: first.hole, drawn: false, cut: video && el.duration > 3.1 };
+  }
+  return { make, shots, frame };
 })();

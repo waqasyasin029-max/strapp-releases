@@ -58,14 +58,17 @@ const Cut = (() => {
     // Small windows in the ornaments, where the same background shows through.
     const seen = Uint8Array.from(bg), least = Math.max(40, n * 0.00025);
     for (let i = 0; i < n; i++) { if (seen[i] || off[i] > near * 0.45) continue; const part = [i]; seen[i] = 1; for (let k = 0; k < part.length; k++) { const j = part[k], x = j % w; for (const q of [x ? j - 1 : -1, x < w - 1 ? j + 1 : -1, j - w, j + w]) if (q >= 0 && q < n && !seen[q] && off[q] < near * 0.45) { seen[q] = 1; part.push(q); } } if (part.length > least) for (const j of part) bg[j] = 1; }
+    const green = all[0][1] > Math.max(all[0][0], all[0][2]) + 60; // a green screen shines on the rim, and through every gap
+    if (green) for (let i = 0; i < n; i++) if (!bg[i] && off[i] < near * 2.6 && d[i * 4 + 1] - Math.max(d[i * 4], d[i * 4 + 2]) > 60) bg[i] = 1;
     // The rim is half background: soft, and without its colour.
     const steps = new Uint8Array(n).fill(9); let line = []; for (let i = 0; i < n; i++) if (bg[i]) { steps[i] = 0; line.push(i); }
     for (let s = 1; s <= 3; s++) { const next = []; for (const i of line) { const x = i % w; for (const q of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (q >= 0 && q < n && steps[q] === 9) { steps[q] = s; next.push(q); } } line = next; }
     const top = near + 62;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x; if (bg[i]) { d[i * 4 + 3] = 0; continue; } if (steps[i] === 9) continue;
+      if (green) d[i * 4 + 1] = Math.min(d[i * 4 + 1], Math.max(d[i * 4], d[i * 4 + 2]) + 6);
       const a = Math.max(0.05, Math.min(1, (off[i] - near * 0.5) / (top - near * 0.5))); if (a >= 1) continue;
-      const b = at ? at(x, y) : all[0]; for (let k = 0; k < 3; k++) d[i * 4 + k] = Math.max(0, Math.min(255, (d[i * 4 + k] - (1 - a) * b[k]) / a)); d[i * 4 + 3] *= a;
+      const b = at ? at(x, y) : all[0]; for (let k = 0; k < 3; k++) d[i * 4 + k] = Math.max(0, Math.min(255, (d[i * 4 + k] - (1 - a) * b[k]) / a)); d[i * 4 + 3] *= a; if (green) d[i * 4 + 1] = Math.min(d[i * 4 + 1], Math.max(d[i * 4], d[i * 4 + 2]) + 6);
     }
     g.putImageData(im, 0, 0); return true;
   }
@@ -99,6 +102,18 @@ const Cut = (() => {
   }
   /// A small picture of a moment of a video: only the subject when the ground
   /// is plain, else the middle of the picture with round corners.
+  /// One picture of a moving frame, on [size]. [place] from the first one keeps
+  /// all of them still: {k, x, y} from [src] to the finished picture.
+  function step(src, { away = true, force = 50, place, size = 320 } = {}) {
+    const gone = away && clear(src, force, true); let hole = null;
+    if (!place) {
+      const e = edges(src), w = e.x1 - e.x0, h = e.y1 - e.y0; hole = opening(e);
+      if (hole) { const X = size * 0.5, Y = size * 0.52, k = Math.min(size * 0.285 / hole.r, X / (hole.x - e.x0), (size - X) / (e.x1 - hole.x), Y / (hole.y - e.y0), (size - Y) / (e.y1 - hole.y)); place = { k, x: X - hole.x * k, y: Y - hole.y * k }; }
+      else { const k = Math.min(size / w, size / h); place = { k, x: (size - w * k) / 2 - e.x0 * k, y: (size - h * k) / 2 - e.y0 * k }; }
+    }
+    const canvas = draw(size, size), g = canvas.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, place.x, place.y, src.width * place.k, src.height * place.k);
+    return { canvas, place, gone, hole };
+  }
   async function moment(shot) {
     const see = await createImageBitmap(shot), t = draw(60, 60), g0 = t.getContext('2d'); g0.drawImage(see, 0, 0, 60, 60);
     const e = g0.getImageData(0, 0, 60, 60).data, rim = []; for (let i = 0; i < 60; i++) for (const p of [i, 3540 + i, i * 60, i * 60 + 59]) rim.push([e[p * 4], e[p * 4 + 1], e[p * 4 + 2], e[p * 4 + 3]]);
@@ -108,5 +123,5 @@ const Cut = (() => {
     return c;
   }
   const file = (canvas) => new Promise((ok) => canvas.toBlob((b) => b && b.type === 'image/webp' ? ok(b) : canvas.toBlob(ok, 'image/png'), 'image/webp', 0.92));
-  return { make, moment, file };
+  return { make, moment, step, file };
 })();
