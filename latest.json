@@ -1,6 +1,6 @@
 {
-  "build": 14,
-  "version": "0.11.0",
-  "notes": "Naya video room: host bara, mehman qataar mein. Mehman request bhejta hai, host accept kare to video khulti hai. Audio room ki curved seats, host ke 16 controls aur speaker ka button. Room ka naam aur picture zaroori, wahi picture Home par. Naye Me, Message, Friends aur VIP screens. Har form batata hai ke kya reh gaya.",
-  "apk": "strapp-0.11.0.apk"
+  "build": 16,
+  "version": "0.12.0",
+  "notes": "Me screen naya aur SVIP alag, Create ab poori screen, room ki picture zaroori, Beauty aur filters, Royal Lion gift aur VIP entry animation. Chhote phones par sab theek size mein. Baar baar update mangne wala masla theek.",
+  "apk": "strapp-0.12.0.apk"
 }
