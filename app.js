@@ -1,0 +1,239 @@
+'use strict';
+const SERVER = 'https://gjmhtrriqsizitxbgrty.supabase.co/functions/v1/strapp-admin'; // the one address to change for a new server
+const FILES = 'https://gjmhtrriqsizitxbgrty.supabase.co/storage/v1/object/public/';
+const KINDS = ['Rides', 'Frames', 'Mic wave', 'Profile card', 'Room Theme', 'Chat Bubble'];
+const COLOURS = [['', '#E63EA6', 'STRAPP pink'], ['#BB4BF7', '#BB4BF7', 'Purple'], ['#F43F5E', '#F43F5E', 'Rose'], ['#F97316', '#F97316', 'Orange'], ['#D99A06', '#D99A06', 'Gold'], ['#16A34A', '#16A34A', 'Green'], ['#0D9488', '#0D9488', 'Teal'], ['#2563EB', '#2563EB', 'Blue'], ['#6366F1', '#6366F1', 'Indigo'], ['#334155', '#334155', 'Midnight']];
+const FEATURES = [['video', 'Video rooms', 'Go live on camera'], ['audio', 'Audio rooms', '2 to 30 seats'], ['pk', 'PK match', 'Two hosts, one battle'], ['moments', 'Moments', 'Photos and comments'], ['games', 'Games', 'The Games tab on Home'], ['recharge', 'Test recharge', 'Coins without real payment'], ['withdraw', 'Withdraw', 'People can ask for money'], ['signups', 'New sign ups', 'Off stops new accounts'], ['beauty', 'Beauty and filters', 'In video rooms']];
+const WHY = { 'not enough': 'There is not enough to take back', 'slow down': 'Too many tries. Wait a few minutes', 'name taken': 'A gift with this name is already there', 'not a picture': 'Choose a PNG, JPG or WebP picture under 3 MB', 'not an animation': 'This is not an SVGA 2 file', 'too big': 'This file is too big. 12 MB is the most', 'bad number': 'Check the number', 'bad form': 'Fill in every field', 'already done': 'This one is already done', 'cannot remove': 'This came with the app. Switch it off instead', 'wrong': 'The username or password is not right', 'locked': 'Too many wrong tries. Try again in 15 minutes', 'server': 'The server had a problem. Try again' };
+
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const n = (x) => Number(x ?? 0).toLocaleString('en-US');
+const day = (t) => t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+const when = (t) => t ? new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '';
+const online = (p) => !p.blocked && Date.now() - Date.parse(p.last_seen) < 90000;
+const seen = (t) => { const m = Math.floor((Date.now() - Date.parse(t)) / 60000); return m < 60 ? `${Math.max(1, m)} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : day(t); };
+const pic = (name) => !name ? 'img/none.svg' : /^as_/.test(name) ? `${FILES}strapp-assets/${encodeURIComponent(name)}` : /^up_/.test(name) ? `${FILES}room-pictures/${encodeURIComponent(name)}` : /^[\w.-]+$/.test(name) ? `img/${name}` : 'img/none.svg';
+const itemPic = (i) => i.picture ? pic(i.picture) : ((k, x) => k === 0 ? `img/${['gift_carriage', 'gift_phoenix', 'gift_diamond'][x % 3]}.webp` : k === 1 ? `img/pf_${x}.webp` : k === 3 ? `img/card_${x}.webp` : k === 4 ? `img/${['scene_theatre', 'scene_sky', 'scene_ballroom', 'scene_forest', 'scene_castle', 'scene_sapphire', 'stage_pk', 'stage_city'][x % 8]}.webp` : k === 5 ? `img/bubble_${x + 1}.webp` : 'img/wave.svg')(i.kind, Number(i.key.split('-')[1]));
+const COIN = { coins: 'coin_gold.webp', coin: 'coin_gold.webp', diamonds: 'ruby.svg', diamond: 'ruby.svg', silver: 'coin_silver.webp' };
+const money = (k, x) => `<span class="m"><img src="img/${COIN[k]}" alt="${k}">${x}</span>`;
+const face = (a, l = '') => `<img class="face ${l}" src="${esc(pic(a))}" alt="">`;
+const sw = (on, act, label) => `<button class="sw" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}" data-do="${act}"><i></i></button>`;
+const tabs = (list, on, act) => `<div class="tabs">${list.map(([k, t]) => `<button data-do="${act}" data-k="${esc(k)}" class="${k === on ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>`;
+
+let token = ''; try { token = sessionStorage.getItem('admin') || ''; } catch (_) {}
+const S = { page: 'Overview', user: null, tab: 'all', sort: 'last_seen', q: '', at: 0, ptab: 'money', gtab: 'gift', kind: 1, data: {}, waiting: 0 };
+const keep = (t) => { token = t; try { t ? sessionStorage.setItem('admin', t) : sessionStorage.removeItem('admin'); } catch (_) {} };
+
+async function call(a, more = {}) {
+  let r;
+  try { r = await fetch(SERVER, { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin': token }, body: JSON.stringify({ a, ...more }) }); } catch (_) { throw new Error('No internet. Try again'); }
+  return answer(r);
+}
+async function send(kind, file) {
+  let r;
+  try { r = await fetch(`${SERVER}?upload=${kind}`, { method: 'POST', headers: { 'x-admin': token }, body: file }); } catch (_) { throw new Error('No internet. Try again'); }
+  return (await answer(r)).name;
+}
+async function answer(r) {
+  const j = await r.json().catch(() => ({ error: 'server' }));
+  if (j.error === 'login') { keep(''); enter(); throw new Error('Log in again'); }
+  if (j.error) { const e = new Error(WHY[j.error] || 'That did not work'); e.why = j.error; throw e; }
+  return j;
+}
+let noteTimer;
+function note(text, undo) {
+  $('#note').innerHTML = `<span>${esc(text)}</span>${undo ? '<button>Undo</button>' : ''}`;
+  if (undo) $('#note button').onclick = () => { $('#note').innerHTML = ''; run(undo); };
+  clearTimeout(noteTimer); noteTimer = setTimeout(() => $('#note').innerHTML = '', undo ? 8000 : 4000);
+}
+async function run(fn, button) {
+  if (button) button.disabled = true;
+  try { await fn(); } catch (e) { const er = $('#over .err'); er && $('#over .box') ? er.textContent = e.message : note(e.message); } finally { if (button?.isConnected) button.disabled = false; }
+}
+
+// ------------------------------------------------------------------ log in
+function enter() {
+  $('#over').innerHTML = '';
+  $('#app').innerHTML = `<div class="enter"><form class="box"><h2>STRAPP Admin</h2><label class="f">Username<input name="user" autocomplete="username" autocapitalize="none" required></label><label class="f">Password<input name="pass" type="password" autocomplete="current-password" required></label><div class="stack" id="fresh" hidden><b>Choose your own password</b><small>This is the first time. Use 8 letters or more. Only you will know it.</small><label class="f">New password<input name="fresh" type="password" autocomplete="new-password" minlength="8"></label><label class="f">New password again<input name="again" type="password" autocomplete="new-password"></label></div><span class="err" role="alert"></span><button class="btn">Log in</button></form></div>`;
+  const f = $('form'), err = $('.err', f);
+  f.onsubmit = async (e) => {
+    e.preventDefault(); err.textContent = '';
+    const first = !$('#fresh').hidden;
+    if (first && f.fresh.value.length < 8) return err.textContent = 'The new password needs 8 letters or more';
+    if (first && f.fresh.value !== f.again.value) return err.textContent = 'The two new passwords are not the same';
+    $('.btn', f).disabled = true;
+    try { const r = await call('enter', { user: f.user.value.trim(), pass: f.pass.value, ...(first ? { fresh: f.fresh.value } : {}) }); keep(r.token); S.page = 'Overview'; await show(); }
+    catch (x) { if (x.why === 'choose') { $('#fresh').hidden = false; f.pass.readOnly = true; f.fresh.focus(); } else err.textContent = x.message; }
+    if ($('.btn', f)) $('.btn', f).disabled = false;
+  };
+}
+
+// ------------------------------------------------------------------- pages
+const NAV = ['Overview', 'Users', 'Rooms', 'Gifts', 'Store', 'Withdraw', 'App control', 'History'];
+const ICON = ['home', 'users', 'mic', 'gift', 'bag', 'wallet', 'gear', 'clock'];
+function frame(head, body) {
+  $('#app').innerHTML = `<div class="frame"><nav><span class="brand">STRAPP Admin</span>${NAV.map((t, i) => `<button data-do="go" data-k="${t}" class="${t === S.page ? 'on' : ''}"><img src="img/i_${ICON[i]}.svg" width="20" height="20" alt="">${t}${t === 'Withdraw' && S.waiting ? `<span class="badge">${S.waiting}</span>` : ''}</button>`).join('')}<span class="gap"></span><button data-do="mypass">Change my password</button><button data-do="out">Log out</button></nav><main><div class="head"><h1>${esc(S.user ? 'User' : S.page)}</h1><div>${head}</div></div>${body}</main></div>`;
+}
+const pages = {
+  async Overview() {
+    const o = S.data.o = await call('overview'); S.waiting = o.payouts;
+    const top = Math.max(1, ...o.week.map((d) => d.n)), num = (l, x, s) => `<div class="card num"><span>${l}</span><b>${n(x)}</b><small>${s}</small></div>`;
+    frame('', `<div class="row">${num('All users', o.all, `${n(o.today)} new in 24 hours`)}${num('Online now', o.online, `${n(o.inRooms)} in rooms`)}${num('Live rooms', o.rooms.filter((r) => r.open).length, `${n(o.vip)} VIP users in all`)}${num('Withdraws waiting', o.payouts, o.payouts ? 'Open Withdraw to answer' : 'Nothing to do')}</div><div class="cols"><div class="card stack wide"><h2>New users this week</h2><div class="bars">${o.week.map((d) => `<div><b>${d.n}</b><i data-h="${Math.round(d.n / top * 200)}"></i>${new Date(d.day).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })}</div>`).join('')}</div></div><div class="card wide"><h2>Live now</h2>${roomRows(o.rooms) || '<p class="empty">Nobody is in a room now</p>'}</div></div>`);
+    $$('[data-h]').forEach((e) => e.style.height = e.dataset.h + 'px');
+  },
+  async Rooms() {
+    const o = await call('overview'); S.waiting = o.payouts;
+    frame('', `<div class="card">${roomRows(o.rooms) || '<p class="empty">Nobody is in a room now. Rooms show here while they are open.</p>'}</div>`);
+  },
+  async Users() {
+    if (S.user) return account();
+    const [r, o] = await Promise.all([call('people', { tab: S.tab, sort: S.sort, q: S.q, page: S.at }), call('overview')]); S.waiting = o.payouts;
+    const total = (k, x, l) => `<div class="card m b"><img src="img/${COIN[k]}" alt=""><span><b>${n(x)}</b><small>${l}</small></span></div>`;
+    const th = (k, t) => `<th><button data-do="sort" data-k="${k}" class="${S.sort === k ? 'on' : ''}">${t}${S.sort === k ? ' ↓' : ''}</button></th>`;
+    const typing = document.activeElement?.id === 'find', at = typing ? document.activeElement.selectionStart : 0;
+    const blocked = S.tab === 'blocked';
+    frame(`<input class="find" id="find" type="search" placeholder="Name, ID or phone" aria-label="Find a user" value="${esc(S.q)}">`, `<div class="row">${total('coins', o.coins, 'Coins with all users')}${total('diamonds', o.diamonds, 'Diamonds with all users')}${total('silver', o.silver, 'Silver with all users')}</div>${tabs([['all', `All ${n(o.all)}`], ['online', `Online ${n(o.online)}`], ['vip', `VIP ${n(o.vip)}`], ['hosts', `Hosts ${n(o.hosts)}`], ['blocked', `Blocked ${n(o.blocked)}`]], S.tab, 'tab')}<div class="card tw">${r.people.length ? `<table><thead><tr><th>User</th><th>ID</th>${th('coins', 'Coins')}${th('diamonds', 'Diamonds')}${th('silver', 'Silver')}${blocked ? '<th>Why</th><th>Opens again</th>' : th('vip', 'VIP') + th('last_seen', 'Last seen')}<th></th></tr></thead><tbody>${r.people.map((p) => `<tr data-id="${esc(p.id)}"><td><button class="who" data-do="user">${face(p.avatar)}<span><b>${esc(p.name)}</b><small>+${esc(p.phone)}</small></span></button></td><td>${esc(p.id)}</td><td>${money('coins', p.unlimited ? 'Test' : n(p.coins))}</td><td>${money('diamonds', p.unlimited ? 'Test' : n(p.diamonds))}</td><td>${money('silver', p.unlimited ? 'Test' : n(p.silver))}</td>${blocked ? `<td>${esc(p.block_reason)}</td><td>${p.blocked_until ? day(p.blocked_until) : 'Until you unblock'}</td>` : `<td>${p.vip ? 'VIP ' + p.vip : 'None'}</td><td>${p.blocked ? '<span class="redt">Blocked</span>' : online(p) ? '<span class="green">Online now</span>' : seen(p.last_seen)}</td>`}<td>${p.blocked ? '<button class="btn s good" data-do="unblock">Unblock</button>' : '<button class="btn s bad" data-do="block">Block</button>'}</td></tr>`).join('')}</tbody></table>` : `<p class="empty">${S.q ? 'No user matches this' : S.tab === 'all' ? 'No users yet. They show here after they log in with the new app.' : 'Nobody here'}</p>`}</div>${r.count > r.size ? `<div class="head"><small>${S.at * r.size + 1} to ${Math.min(r.count, (S.at + 1) * r.size)} of ${n(r.count)}</small><div><button class="btn two s" data-do="page" data-k="-1" ${S.at ? '' : 'disabled'}>Back</button><button class="btn two s" data-do="page" data-k="1" ${(S.at + 1) * r.size < r.count ? '' : 'disabled'}>Next</button></div></div>` : ''}`);
+    S.data.people = Object.fromEntries(r.people.map((p) => [p.id, p]));
+    if (typing) { const f = $('#find'); f.focus(); f.setSelectionRange(at, at); }
+  },
+  async Gifts() {
+    const c = S.data.c = await call('catalog'), list = c.gifts.filter((g) => S.gtab === 'off' ? !g.active : S.gtab === 'show' ? g.show && g.kind === 'gift' : g.kind === S.gtab);
+    frame(`<button class="btn" data-do="gift">${S.gtab === 'entry' ? 'Add VIP entry' : 'Add gift'}</button>`, `${tabs([['gift', 'All gifts'], ['show', 'With animation'], ['entry', 'VIP entries'], ['off', 'Switched off']], S.gtab, 'gtab')}${list.length ? `<div class="grid">${list.map((g) => `<div class="tile ${g.active ? '' : 'off'}" data-id="${g.id}"><span class="t"><span>${g.show ? 'Animation' : ''}</span>${sw(g.active, 'giftOn', g.name + ' in the app')}</span><img class="p" src="${esc(g.kind === 'entry' && !g.picture ? 'img/dragon.webp' : pic(g.picture))}" alt=""><b>${esc(g.name)}</b><span class="x">${g.kind === 'entry' ? `<small>VIP ${g.vip || 1} and up</small>` : money('coins', n(g.price))}<button class="btn two s" data-do="gift">Change</button></span></div>`).join('')}</div>` : '<div class="card empty">Nothing here</div>'}<div class="card head"><span><b>Host gets ${esc(c.settings.giftShare ?? 50)}% of a gift as diamonds</b><br><small>A gift of 1,000 coins gives the host ${n(10 * (c.settings.giftShare ?? 50))} diamonds</small></span><button class="btn two" data-do="share">Change</button></div>`);
+  },
+  async Store() {
+    const c = S.data.c = await call('catalog'), list = c.items.filter((i) => i.kind === S.kind);
+    frame('', `${tabs(KINDS.map((k, i) => [String(i), k]), String(S.kind), 'kind')}<div class="grid">${S.kind === 2 ? '' : `<label class="drop" data-drop="items"><input type="file" accept="image/png,image/webp,image/jpeg" multiple><b>Add ${esc(KINDS[S.kind].toLowerCase())}</b><small>Drop pictures here, many at once. PNG or WebP</small></label>`}${list.map((i) => `<div class="tile ${i.active ? '' : 'off'}" data-id="${i.id}"><span class="t"><span>${i.builtin ? '' : 'Added by you'}</span>${sw(i.active, 'itemOn', i.name + ' in the store')}</span><img class="p" src="${esc(itemPic(i))}" alt=""><b>${esc(i.name)}</b><span class="x"><span>${money('coins', n(i.price))} <small>/ 7 days</small></span><button class="btn two s" data-do="item">Change</button></span></div>`).join('')}</div>${S.kind === 2 ? '<small>Mic waves are drawn by the app, so new ones need a new build. You can change names and prices, and switch them off.</small>' : ''}`);
+  },
+  async Withdraw() {
+    const { payouts } = await call('payouts'); S.waiting = payouts.filter((w) => w.status === 'Waiting').length;
+    frame('', `<div class="card tw">${payouts.length ? `<table><thead><tr><th>User</th><th>Diamonds</th><th>Account</th><th>Asked on</th><th></th></tr></thead><tbody>${payouts.map((w) => `<tr data-id="${esc(w.person)}" data-w="${w.id}"><td><button class="who" data-do="user">${face(w.people?.avatar)}<span><b>${esc(w.people?.name)}</b><small>ID ${esc(w.person)}</small></span></button></td><td>${money('diamonds', n(w.diamonds))}</td><td>${esc(w.account)}</td><td>${when(w.at)}</td><td>${w.status === 'Waiting' ? '<button class="btn s bad" data-do="refuse">Refuse</button> <button class="btn s" data-do="paid">Mark as paid</button>' : `<span class="${w.status === 'Paid' ? 'green' : 'redt'}">${esc(w.status)}</span>`}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Nobody has asked for a withdraw yet</p>'}</div><small>The dashboard does not send money. Send it yourself, then press Mark as paid.</small>`);
+  },
+  async 'App control'() {
+    const c = S.data.c = await call('catalog'), s = c.settings;
+    frame('<small>Every change shows in the app right away</small>', `<div class="cols"><div class="card wide"><h2>Features</h2>${FEATURES.map(([k, t, d]) => `<div class="line" data-k="${k}"><span><b>${t}</b><small>${d}</small></span>${sw(s.features[k], 'feature', t)}</div>`).join('')}</div><div class="wide stack"><div class="card stack"><h2>App colour</h2><div class="dots">${COLOURS.map(([v, c_, t]) => `<button data-do="colour" data-k="${v}" data-c="${c_}" class="${s.colour === v ? 'on' : ''}" aria-label="${t}" title="${t}"></button>`).join('')}</div><label class="f">Any other colour<input type="color" id="anycolour" value="${/^#/.test(s.colour) ? s.colour : '#E63EA6'}"></label></div><div class="card stack"><h2>Home banners</h2>${s.banners.map((b, i) => `<div class="stack" data-i="${i}"><div class="ban" data-ground="${esc(b.ground)}"><img src="${esc(pic(b.picture))}" alt=""><b>${esc(b.title)}</b></div><div class="head"><button class="btn two s" data-do="banner">Change</button>${sw(b.on, 'bannerOn', b.title)}</div></div>`).join('')}</div><div class="card stack"><h2>Message to everyone</h2><label class="f">What they will read<textarea id="all" maxlength="300"></textarea></label><button class="btn" data-do="tellAll">Send message</button></div><div class="card head"><span><h2>Oldest version allowed</h2><small>${s.minBuild ? `Build ${s.minBuild} or newer. Older apps must update first` : 'Every version can open'}</small></span><button class="btn two" data-do="minBuild">Change</button></div></div></div>`);
+    $$('[data-c]').forEach((e) => e.style.background = e.dataset.c); $$('[data-ground]').forEach((e) => e.style.background = e.dataset.ground);
+    $('#anycolour').onchange = (e) => paint(e.target.value.toUpperCase());
+  },
+  async History() {
+    const { log } = await call('log');
+    frame('', `<div class="card">${log.length ? log.map((l) => `<div class="line"><span><b>${esc(l.what)}</b></span><small>${when(l.at)}</small></div>`).join('') : '<p class="empty">Nothing yet</p>'}</div>`);
+  },
+};
+const roomRows = (rooms) => rooms.map((r) => `<div class="line" data-id="${esc(r.id)}"><span><b>${esc(r.name || 'Room ' + r.id)}</b><small>${r.video ? 'Video' : 'Audio'}, ${n(r.people)} ${r.people === 1 ? 'person' : 'people'}, host ID ${esc(r.id)}</small></span><button class="btn two s" data-do="user">Open host</button></div>`).join('');
+
+async function account() {
+  const { person: p, rows } = await call('person', { id: S.user, tab: S.ptab }); S.data.people = { ...S.data.people, [p.id]: p };
+  let room = null; try { room = online(p) && p.room ? JSON.parse(p.room) : null; } catch (_) {}
+  const left = p.vip_until ? Math.max(0, Math.ceil((Date.parse(p.vip_until) - Date.now()) / 86400000)) : 0;
+  const f = (a, b) => b ? `<div class="fact"><span>${a}</span><b>${esc(b)}</b></div>` : '';
+  const bal = (k, l) => `<div class="card stack" data-k="${k}"><span class="m b"><img src="img/${COIN[k]}" alt=""><span><b>${p.unlimited ? 'Test' : n(p[k])}</b><small>${l}</small></span></span><span class="row"><button class="btn s" data-do="give">Give</button><button class="btn two s" data-do="take">Take back</button></span></div>`;
+  const line = (t, w, r = '') => `<div class="line"><span><b>${esc(t)}</b><small>${esc(w)}</small></span>${r}</div>`;
+  const body = { money: () => rows.map((r) => line(r.what, when(r.at), `<b class="${r.amount > 0 ? 'green' : ''}">${money(r.kind, (r.amount > 0 ? '+' : '') + n(r.amount))}</b>`)), payouts: () => rows.map((r) => line(r.account, `${when(r.at)}, ${r.status}`, `<b>${money('diamonds', n(r.diamonds))}</b>`)), logins: () => rows.map((r) => line(r.model || 'Phone', when(r.at))), items: () => rows.map((r) => line(r.name, `${KINDS[r.kind]}, ${p.owned[r.key] ? (Date.parse(p.owned[r.key]) > Date.now() ? 'until ' + day(p.owned[r.key]) : 'expired') : 'forever'}`)) };
+  const list = (body[S.ptab] ?? body.money)().join('');
+  frame(`<button class="btn two" data-do="back">Back to all users</button><button class="btn two" data-do="tell">Send message</button><button class="btn two" data-do="reset">Reset password</button>`, `<div class="cols" data-id="${esc(p.id)}"><div class="card side stack"><div class="stack" data-c1>${face(p.avatar, 'l')}<b class="big">${esc(p.name)}</b><span class="${p.blocked ? 'redt' : online(p) ? 'green' : ''}"><b>${p.blocked ? 'Blocked' : online(p) ? 'Online now' + (room ? `, in ${esc(room.name)}` : '') : 'Last seen ' + seen(p.last_seen)}</b></span></div><div>${p.blocked ? f('Why', p.block_reason) + f('Opens again', p.blocked_until ? day(p.blocked_until) : 'Until you unblock') + f('Your note', p.block_note) : ''}${f('ID', p.id)}${f('Phone', '+' + p.phone)}${f('Gender', p.gender)}${f('Birthday', p.birthday)}${f('Country', p.country)}${f('Joined', day(p.created_at))}${f('VIP', p.vip ? `VIP ${p.vip}, ${left} days left` : 'None')}${f('Role', p.role)}${f('Family', p.family)}${f('Coins sent as gifts', n(p.wealth_exp))}${f('Coins got as gifts', n(p.charm_exp))}${f('Phone model', p.model)}${f('App build', p.build || '')}</div><div class="line"><span><b>Test account</b><small>Coins never run out</small></span>${sw(p.unlimited, 'test', 'Test account')}</div><div class="row"><button class="btn two s" data-do="vip">Change VIP</button><button class="btn two s" data-do="role">Change role</button></div>${p.blocked ? '<button class="btn good" data-do="unblock">Unblock user</button>' : '<button class="btn red" data-do="block">Block user</button>'}</div><div class="wide stack"><div class="row">${bal('coins', 'Coins')}${bal('diamonds', 'Diamonds')}${bal('silver', 'Silver')}</div>${tabs([['money', 'Coins and diamonds'], ['gifts', 'Gifts'], ['items', 'Items'], ['payouts', 'Withdraw'], ['logins', 'Logins']], S.ptab, 'ptab')}<div class="card">${list || '<p class="empty">Nothing yet</p>'}</div></div></div>`);
+}
+
+let turn = 0;
+async function show() { const t = ++turn, before = scrollY; const p = S.page; await pages[p](); if (t === turn) scrollTo(0, before); }
+
+// ------------------------------------------------------------------ popups
+function ask(title, body, yes, done, { red = false } = {}) {
+  $('#over').innerHTML = `<form class="box" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2>${body}<span class="err" role="alert"></span><div class="two-b"><button type="button" class="btn two" data-do="shut">Cancel</button><button class="btn ${red ? 'red' : ''}">${esc(yes)}</button></div></form>`;
+  const f = $('#over form'); ($('input:not([type=file]),textarea,select', f) || $('.two-b .btn:not(.two)', f)).focus();
+  f.onsubmit = (e) => { e.preventDefault(); $('.err', f).textContent = ''; run(async () => { await done(f); shut(); await show(); }, $('.two-b .btn:not(.two)', f)); };
+  return f;
+}
+const shut = () => $('#over').innerHTML = '';
+const pills = (name, list, on) => `<div class="pills" data-pills="${name}">${list.map(([k, t]) => `<button type="button" data-do="pill" data-k="${esc(k)}" class="${k === on ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>`;
+const picked = (f, name) => $(`[data-pills=${name}] .on`, f).dataset.k;
+const field = (label, name, value = '', more = '') => `<label class="f">${label}<input name="${name}" value="${esc(value)}" ${more}></label>`;
+const whole = (t) => { const x = Number(String(t).replace(/[,\s]/g, '')); if (!Number.isInteger(x) || x < 0) throw new Error('Write a whole number'); return x; };
+const drop = (what, title, text) => `<label class="drop" data-drop="${what}"><input type="file" accept="${what === 'show' ? '.svga,video/mp4,video/webm,video/quicktime' : 'image/png,image/webp,image/jpeg'}"><b>${title}</b><small>${text}</small></label>`;
+
+function paint(v) { const old = S.data.c.settings.colour; run(async () => { await call('setting', { key: 'colour', value: v }); await show(); note('The colour changed in the app', async () => { await call('setting', { key: 'colour', value: old }); await show(); }); }); }
+const files = {}; // what was dropped into the open popup: name on the server
+async function take(box, list) {
+  const what = box.dataset.drop, small = $('small', box);
+  if (what === 'items') {
+    const all = list.filter((f) => /^image\/(png|webp|jpeg)$/.test(f.type)); if (!all.length) throw new Error(WHY['not a picture']);
+    const f = ask(`Add ${all.length} ${KINDS[S.kind].toLowerCase()} ${all.length === 1 ? 'item' : 'items'}`, `<small>Names come from the files. You can change them later.</small>${field('Price of each, for 7 days', 'price', '500', 'inputmode="numeric"')}`, 'Add to the store', async (f) => {
+      const price = whole(f.price.value); let k = 0;
+      for (const x of all) { $('.two-b .btn:not(.two)', f).textContent = `Adding ${++k} of ${all.length}`; const name = x.name.replace(/\.\w+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 30); await call('item', { kind: S.kind, name: name.length < 2 ? 'New item' : name, price, picture: await send('picture', x) }); }
+      note(`${all.length} added. The app has ${all.length === 1 ? 'it' : 'them'} now`);
+    });
+    return f;
+  }
+  const f = list[0]; if (!f) return;
+  files[what] = null; box.dataset.busy = '1'; small.textContent = 'Sending…';
+  try {
+    if (what === 'show' && f.type.startsWith('video/')) { const v = await Film.make(f, (p) => small.textContent = `Turning the video into an animation, ${p}%`); small.textContent = 'Sending…'; files.show = await send('show', v.file); small.textContent = `Ready, ${v.seconds.toFixed(1)} seconds${v.sound ? ' with sound' : ', no sound'}${v.cut ? '. Only the first 8 seconds are used' : ''}`; }
+    else { files[what] = await send(what === 'show' ? 'show' : 'picture', f); small.textContent = f.name; }
+    if (what !== 'show') { let i = $('img', box); if (!i) { i = new Image(); i.alt = ''; box.prepend(i); } i.src = URL.createObjectURL(f); }
+  } catch (e) { small.textContent = e.message; throw e; } finally { delete box.dataset.busy; }
+}
+const ready = () => { if ($('[data-busy]')) throw new Error('Wait until the file is ready'); };
+
+const doing = {
+  go: (b) => { S.page = b.dataset.k; S.user = null; scrollTo(0, 0); return show(); },
+  out: async () => { try { await call('out'); } finally { keep(''); enter(); } },
+  shut, pill: (b) => $$('button', b.parentElement).forEach((x) => x.classList.toggle('on', x === b)),
+  tab: (b) => { S.tab = b.dataset.k; S.at = 0; return show(); }, sort: (b) => { S.sort = b.dataset.k; S.at = 0; return show(); }, page: (b) => { S.at += Number(b.dataset.k); return show(); },
+  ptab: (b) => { S.ptab = b.dataset.k; return show(); }, gtab: (b) => { S.gtab = b.dataset.k; return show(); }, kind: (b) => { S.kind = Number(b.dataset.k); return show(); },
+  user: (b, id) => { S.page = 'Users'; S.user = id; S.ptab = 'money'; scrollTo(0, 0); return show(); }, back: () => { S.user = null; return show(); },
+  mypass: () => { ask('Change my password', field('Password now', 'old', '', 'type="password" autocomplete="current-password"') + field('New password, 8 letters or more', 'pass', '', 'type="password" minlength="8" autocomplete="new-password"'), 'Change password', async (f) => { await call('pass', { old: f.old.value, pass: f.pass.value }); note('Your password is changed'); }); },
+  block: (b, id) => { const p = S.data.people[id]; const f = ask(`Block ${p.name}?`, `<small>The user leaves the room right away and cannot log in.</small><b>For how long</b>${pills('days', [['1', '1 day'], ['7', '7 days'], ['30', '30 days'], ['0', 'Until I unblock']], '7')}<b>Why</b>${pills('why', ['Bad language', 'Fake account', 'Cheating coins', 'Wrong video', 'Other'].map((x) => [x, x]), 'Bad language')}<label class="f">Note for yourself, the user does not see it<textarea name="memo" maxlength="300"></textarea></label><div class="line"><span><b>Block this phone too</b><small>No new account from the same phone</small></span>${sw(false, 'flip', 'Block this phone too')}</div>`, 'Block user', async (f) => { await call('block', { id, days: Number(picked(f, 'days')), reason: picked(f, 'why'), note: f.memo.value, device: $('.sw', f).getAttribute('aria-checked') === 'true' }); note(`${p.name} is blocked`, () => doing.unblock(null, id)); }, { red: true }); return f && undefined; },
+  flip: (b) => b.setAttribute('aria-checked', b.getAttribute('aria-checked') !== 'true'),
+  unblock: async (b, id) => { await call('unblock', { id }); await show(); note(`${S.data.people[id]?.name ?? 'The user'} can use the app again`); },
+  give: (b, id) => coins(b, id, 1), take: (b, id) => coins(b, id, -1),
+  vip: (b, id) => { const p = S.data.people[id]; ask(`VIP of ${p.name}`, `${pills('vip', [['0', 'None'], ...[1, 2, 3, 4, 5, 6, 7].map((x) => [String(x), 'VIP ' + x])], String(p.vip))}${field('For how many days', 'days', '30', 'inputmode="numeric"')}`, 'Save VIP', async (f) => { await call('set', { id, vip: Number(picked(f, 'vip')), days: whole(f.days.value) || 30 }); note('VIP changed'); }); },
+  role: (b, id) => { const p = S.data.people[id]; ask(`Role of ${p.name}`, pills('role', ['User', 'Host', 'Agency', 'Admin'].map((x) => [x, x]), p.role), 'Save role', async (f) => { await call('set', { id, role: picked(f, 'role') }); note('Role changed'); }); },
+  test: (b, id) => { const on = b.getAttribute('aria-checked') !== 'true'; if (!on) return call('set', { id, unlimited: false }).then(show); ask('Make this a test account?', '<small>Coins, diamonds and silver never run out for this user. Use it only for testing.</small>', 'Make test account', () => call('set', { id, unlimited: true })); },
+  tell: (b, id) => { ask(`Message to ${S.data.people[id].name}`, '<label class="f">What the user will read<textarea name="body" maxlength="300" required></textarea></label>', 'Send message', async (f) => { await call('notice', { id, body: f.body.value }); note('Message sent'); }); },
+  tellAll: () => { const body = $('#all').value.trim(); if (body.length < 2) throw new Error('Write the message first'); ask('Send to everyone?', `<div class="card" data-c2>${esc(body)}</div><small>Every user gets it. It cannot be taken back.</small>`, 'Send message', async () => { await call('notice', { body }); $('#all').value = ''; note('Sent to everyone'); }); },
+  reset: (b, id) => { const p = S.data.people[id]; ask(`Reset the password of ${p.name}?`, '<small>The user is logged out on every phone. You get a new password to give to the user.</small>', 'Reset password', async () => { const { pass } = await call('resetPass', { id }); setTimeout(() => { $('#over').innerHTML = `<div class="box" role="dialog"><h2>New password</h2><small>Give this to ${esc(p.name)}. It is shown only once.</small><b class="big pass">${esc(pass)}</b><button class="btn" data-do="shut">Done</button></div>`; }, 0); }, { red: true }); },
+  paid: (b, id, w) => { ask('Have you sent the money?', '<small>The user sees Paid. This cannot be undone.</small>', 'Yes, mark as paid', async () => { await call('payout', { id: w, pay: true }); note('Marked as paid'); }); },
+  refuse: (b, id, w) => { ask('Refuse this withdraw?', '<small>The diamonds go back to the user.</small>', 'Refuse', async () => { await call('payout', { id: w, pay: false }); note('Refused. The diamonds are back'); }, { red: true }); },
+  gift: (b) => {
+    const id = Number(b.closest('.tile')?.dataset.id) || 0, g = S.data.c.gifts.find((x) => x.id === id), entry = (g?.kind ?? S.gtab) === 'entry'; files.picture = files.show = null;
+    ask(g ? g.name : entry ? 'Add a VIP entry' : 'Add a gift', `${field('Name', 'name', g?.name, 'required maxlength="30"')}${entry ? field('From which VIP level, 1 to 7', 'vip', g?.vip || 1, 'inputmode="numeric" required') : field('Price in coins', 'price', g?.price, 'inputmode="numeric" required')}<div class="row">${entry ? '' : drop('picture', g ? 'New picture' : 'Picture', 'PNG or WebP')}${drop('show', g?.show ? 'New animation' : 'Animation', entry ? 'SVGA or a video' : 'SVGA or a video. Leave empty for a small gift')}</div><div class="line"><span><b>Play with sound</b></span>${sw(g?.sound ?? true, 'flip', 'Play with sound')}</div>${g && !g.builtin ? '<button type="button" class="btn bad" data-do="removeGift" data-k="' + g.id + '">Remove for good</button>' : ''}`, g ? 'Save' : entry ? 'Add VIP entry' : 'Add gift', async (f) => {
+      ready();
+      if (!g && !entry && !files.picture) throw new Error('Add a picture');
+      if (!g && entry && !files.show) throw new Error('Add the animation');
+      await call('gift', { ...(g ? { id } : { kind: entry ? 'entry' : 'gift' }), ...(!g || f.name.value.trim() !== g.name ? { name: f.name.value.trim() } : {}), ...(entry ? { vip: whole(f.vip.value) } : { price: whole(f.price.value) }), ...(files.picture ? { picture: files.picture } : {}), ...(files.show ? { show: files.show } : {}), sound: $('.sw', f).getAttribute('aria-checked') === 'true' });
+      note(g ? 'Saved. The app has it now' : 'Added. The app has it now');
+    });
+    $('#over form').elements.name.focus();
+  },
+  removeGift: (b) => { const id = Number(b.dataset.k); ask('Remove this gift for good?', '<small>It goes away from the app and cannot come back. You can switch it off instead.</small>', 'Remove', async () => { await call('remove', { what: 'gift', id }); note('Removed'); }, { red: true }); },
+  giftOn: async (b) => { const id = Number(b.closest('.tile').dataset.id), on = b.getAttribute('aria-checked') !== 'true', g = S.data.c.gifts.find((x) => x.id === id), put = async (v) => { await call('gift', { id, active: v }); await show(); }; doing.flip(b); await put(on); note(`${g.name} is ${on ? 'back in' : 'gone from'} the app`, () => put(!on)); },
+  item: (b) => { const id = Number(b.closest('.tile').dataset.id), i = S.data.c.items.find((x) => x.id === id); files.picture = null; ask(i.name, `${field('Name', 'name', i.name, 'required maxlength="30"')}${field('Price for 7 days, in coins', 'price', i.price, 'inputmode="numeric" required')}<small>30 days cost 3 times, forever costs 10 times.</small>${i.kind === 2 ? '' : drop('picture', 'New picture', 'PNG or WebP')}${i.builtin ? '' : '<button type="button" class="btn bad" data-do="removeItem" data-k="' + i.id + '">Remove for good</button>'}`, 'Save', async (f) => { ready(); await call('item', { id, name: f.elements.name.value.trim(), price: whole(f.price.value), ...(files.picture ? { picture: files.picture } : {}) }); note('Saved. The app has it now'); }); },
+  removeItem: (b) => { const id = Number(b.dataset.k); ask('Remove this item for good?', '<small>People who bought it lose it too. You can switch it off instead: then they keep it.</small>', 'Remove', async () => { await call('remove', { what: 'item', id }); note('Removed'); }, { red: true }); },
+  itemOn: async (b) => { const id = Number(b.closest('.tile').dataset.id), on = b.getAttribute('aria-checked') !== 'true', i = S.data.c.items.find((x) => x.id === id), put = async (v) => { await call('item', { id, active: v }); await show(); }; doing.flip(b); await put(on); note(`${i.name} is ${on ? 'back in' : 'gone from'} the store`, () => put(!on)); },
+  share: () => { ask('How much of a gift does the host get?', field('Percent, as diamonds', 'v', S.data.c.settings.giftShare ?? 50, 'inputmode="numeric"'), 'Save', async (f) => { const v = whole(f.v.value); if (v > 100) throw new Error('100 is the most'); await call('setting', { key: 'giftShare', value: v }); note('Saved'); }); },
+  colour: (b) => paint(b.dataset.k),
+  feature: async (b) => { const k = b.closest('[data-k]').dataset.k, old = S.data.c.settings.features, on = !old[k], t = FEATURES.find((x) => x[0] === k)[1], put = async (v) => { const now = (await call('catalog')).settings.features; await call('setting', { key: 'features', value: { ...now, [k]: v } }); await show(); }; doing.flip(b); await put(on); note(`${t}: ${on ? 'on' : 'off'}`, () => put(!on)); },
+  bannerOn: async (b) => { const i = Number(b.closest('[data-i]').dataset.i), list = structuredClone(S.data.c.settings.banners); list[i].on = !list[i].on; if (!list.some((x) => x.on)) throw new Error('One banner has to stay on'); doing.flip(b); await call('setting', { key: 'banners', value: list }); await show(); note(`${list[i].title}: ${list[i].on ? 'on' : 'off'}`); },
+  banner: (b) => { const i = Number(b.closest('[data-i]').dataset.i), x = S.data.c.settings.banners[i]; files.picture = null; ask('Change this banner', `${field('Title', 'title', x.title, 'required maxlength="24"')}${field('Button', 'button', x.button, 'required maxlength="20"')}<label class="f">Ground colour<input type="color" name="ground" value="${esc(x.ground)}"></label>${drop('picture', 'New picture', 'PNG or WebP, wide')}`, 'Save', async (f) => { ready(); const list = structuredClone(S.data.c.settings.banners); Object.assign(list[i], { title: f.title.value.trim(), button: f.button.value.trim(), ground: f.ground.value }, files.picture ? { picture: files.picture } : {}); await call('setting', { key: 'banners', value: list }); note('Saved. The app has it now'); }); },
+  minBuild: () => { ask('Oldest version allowed', `${field('Build number, 0 lets every version open', 'v', S.data.c.settings.minBuild, 'inputmode="numeric"')}<small>0.12.0 is build 16. Do not write a number that is not online yet, or nobody can open the app.</small>`, 'Save', async (f) => { await call('setting', { key: 'minBuild', value: whole(f.v.value) }); note('Saved'); }); },
+};
+function coins(b, id, sign) {
+  const k = b.closest('[data-k]').dataset.k, p = S.data.people[id], op = `admin-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  ask(`${sign > 0 ? 'Give' : 'Take back'} ${k}`, `<small>${esc(p.name)} has ${n(p[k])} ${k}</small>${field('How many', 'v', '', 'inputmode="numeric" required')}`, sign > 0 ? `Give ${k}` : 'Take back', async (f) => { const v = whole(f.v.value); if (!v) throw new Error('Write how many'); await call('give', { id, kind: k, amount: v * sign, op }); note(`${sign > 0 ? 'Gave' : 'Took back'} ${n(v)} ${k}`); }, { red: sign < 0 });
+}
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-do]'); if (!b) return;
+  const id = b.closest('[data-id]')?.dataset.id, w = Number(b.closest('[data-w]')?.dataset.w);
+  if (b.dataset.do === 'pill' || b.dataset.do === 'flip' || b.dataset.do === 'shut') return doing[b.dataset.do](b);
+  run(async () => { await doing[b.dataset.do](b, id, w); }, b);
+});
+let typing;
+document.addEventListener('input', (e) => { if (e.target.id !== 'find') return; clearTimeout(typing); typing = setTimeout(() => { S.q = e.target.value; S.at = 0; run(show); }, 350); });
+document.addEventListener('change', (e) => { const d = e.target.closest?.('[data-drop]'); if (d && e.target.type === 'file') { const l = [...e.target.files]; e.target.value = ''; run(() => take(d, l)); } });
+for (const ev of ['dragover', 'dragleave', 'drop']) document.addEventListener(ev, (e) => { e.preventDefault(); const d = e.target.closest?.('[data-drop]'); if (!d) return; d.classList.toggle('over', ev === 'dragover'); if (ev === 'drop') run(() => take(d, [...e.dataTransfer.files])); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('[data-busy]')) shut(); });
+document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && !e.target.src.endsWith('none.svg')) e.target.src = 'img/none.svg'; }, true);
+// Fresh numbers by themselves, but never while something is being typed.
+setInterval(() => { if (token && !document.hidden && !$('#over').innerHTML && ['Overview', 'Users', 'Rooms', 'Withdraw'].includes(S.page) && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) show().catch(() => {}); }, 8000);
+token ? show().catch((e) => { if (token) { frame('', `<div class="card empty">${esc(e.message)}</div>`); } }) : enter();
