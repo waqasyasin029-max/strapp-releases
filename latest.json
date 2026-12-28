@@ -1,6 +1,6 @@
 {
-  "build": 9,
-  "version": "0.7.0",
-  "notes": "Naye rooms aur PK, Messages, Chat aur Me ka naya design, VIP chat frames",
-  "apk": "strapp-0.7.0.apk"
+  "build": 11,
+  "version": "0.8.0",
+  "notes": "Naya Home, Wallet, VIP, SVIP, Store, Rankings, Guardian, Badges, Levels aur Family",
+  "apk": "strapp-0.8.0.apk"
 }
