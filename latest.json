@@ -1,6 +1,6 @@
 {
-  "build": 7,
-  "version": "0.6.0",
-  "notes": "Asli live rooms: dost ko dekho aur suno, Live now, Room ID se join, room chat aur gifts",
-  "apk": "strapp-0.6.0.apk"
+  "build": 8,
+  "version": "0.6.1",
+  "notes": "Live rooms ab STRAPP ke server se connect hote hain",
+  "apk": "strapp-0.6.1.apk"
 }
