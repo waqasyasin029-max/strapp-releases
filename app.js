@@ -34,6 +34,7 @@ const tabs = (list, on, act) => `<div class="tabs">${list.map(([k, t]) => `<butt
 
 let token = ''; try { token = sessionStorage.getItem('admin') || ''; } catch (_) {}
 const S = { page: 'Overview', user: null, tab: 'all', sort: 'last_seen', q: '', at: 0, ptab: 'money', gtab: 'gift', kind: 1, data: {}, waiting: 0 };
+try { S.me = sessionStorage.getItem('me') || ''; } catch (_) {}
 const keep = (t) => { token = t; try { t ? sessionStorage.setItem('admin', t) : sessionStorage.removeItem('admin'); } catch (_) {} };
 
 async function call(a, more = {}, to = SERVER) {
@@ -74,17 +75,19 @@ function enter() {
     if (first && f.fresh.value.length < 8) return err.textContent = 'The new password needs 8 letters or more';
     if (first && f.fresh.value !== f.again.value) return err.textContent = 'The two new passwords are not the same';
     $('.btn', f).disabled = true;
-    try { const r = await call('enter', { user: f.user.value.trim(), pass: f.pass.value, ...(first ? { fresh: f.fresh.value } : {}), ...(f.code.value ? { code: f.code.value.trim() } : {}) }); keep(r.token); S.page = 'Overview'; await show(); }
+    try { const r = await call('enter', { user: f.user.value.trim(), pass: f.pass.value, ...(first ? { fresh: f.fresh.value } : {}), ...(f.code.value ? { code: f.code.value.trim() } : {}) }); keep(r.token); S.me = f.user.value.trim(); try { sessionStorage.setItem('me', S.me); } catch (_) {} S.page = 'Overview'; await show(); }
     catch (x) { if (x.why === 'choose') { $('#fresh').hidden = false; f.pass.readOnly = true; f.fresh.focus(); } else if (x.why === 'code') { $('#code').hidden = false; f.code.focus(); } else err.textContent = x.message; }
     if ($('.btn', f)) $('.btn', f).disabled = false;
   };
 }
 
 // ------------------------------------------------------------------- pages
-const NAV = ['Overview', 'Users', 'Rooms', 'Gifts', 'Store', 'Withdraw', 'Complaints', 'Messages', 'IDs', 'App control', 'History'];
-const ICON = ['home', 'users', 'mic', 'gift', 'bag', 'wallet', 'flag', 'bell', 'hash', 'gear', 'clock'];
+const NAV = [['', [['Overview', 'home']]], ['People', [['Users', 'users'], ['Rooms', 'mic'], ['Complaints', 'flag']]], ['Money', [['Gifts', 'gift'], ['Store', 'bag'], ['Withdraw', 'wallet'], ['IDs', 'hash']]], ['App', [['Messages', 'bell'], ['App control', 'gear'], ['History', 'clock']]]];
 function frame(head, body) {
-  $('#app').innerHTML = `<div class="frame"><nav><span class="brand">STRAPP Admin</span>${NAV.map((t, i) => `<button data-do="go" data-k="${t}" class="${t === S.page ? 'on' : ''}"><img src="img/i_${ICON[i]}.svg" width="20" height="20" alt="">${t}${t === 'Withdraw' && S.waiting ? `<span class="badge">${S.waiting}</span>` : ''}${t === 'Complaints' && S.care ? `<span class="badge">${S.care}</span>` : ''}</button>`).join('')}<span class="gap"></span><button data-do="mypass">Change my password</button><button data-do="phoneCode">Code from my phone</button><button data-do="out">Log out</button></nav><main><div class="head"><h1>${esc(S.user ? 'User' : S.page)}</h1><div>${head}</div></div>${body}</main></div>`;
+  const news = { Withdraw: S.waiting, Complaints: S.care }, me = S.me || 'Owner', was = $('nav .links'), at = was && [was.scrollLeft, was.scrollTop], page = $('nav .on')?.dataset.k;
+  $('#app').innerHTML = `<div class="frame"><nav aria-label="Pages"><span class="brand"><i><b></b><b></b><b></b></i>STRAPP</span><div class="links">${NAV.map(([t, l]) => `${t ? `<span class="group">${t}</span>` : ''}${l.map(([k, i]) => `<button data-do="go" data-k="${k}" class="${k === S.page ? 'on' : ''}" ${k === S.page ? 'aria-current="page"' : ''}><img src="img/i_${i}.svg" width="21" height="21" alt="">${k}${news[k] ? `<span class="badge">${n(news[k])}</span>` : ''}</button>`).join('')}`).join('')}</div><div class="mine">${S.menu ? '<div class="menu"><button data-do="mypass">Change my password</button><button data-do="phoneCode">Code from my phone</button><button data-do="out" class="small">Log out</button></div>' : ''}<button data-do="menu" aria-expanded="${!!S.menu}"><span class="letter">${esc(me[0].toUpperCase())}</span><span class="name"><b>${esc(me)}</b><small>Owner</small></span></button><button data-do="out" aria-label="Log out" title="Log out"><img src="img/i_out.svg" width="21" height="21" alt=""></button></div></nav><main><div class="head"><h1>${esc(S.user ? 'User' : S.page)}</h1><div>${head}</div></div>${body}</main></div>`;
+  const l = $('nav .links'); if (at) l.scrollTo(...at);
+  if (page !== S.page) { const b = $('.on', l); if (b) l.scrollTo(b.offsetLeft - l.offsetLeft - 40, Math.max(0, b.offsetTop - l.offsetTop - l.clientHeight + 60)); }
 }
 const pages = {
   async Overview() {
@@ -268,6 +271,7 @@ const doing = {
   tab: (b) => { S.tab = b.dataset.k; S.at = 0; return show(); }, sort: (b) => { S.sort = b.dataset.k; S.at = 0; return show(); }, page: (b) => { S.at += Number(b.dataset.k); return show(); },
   ptab: (b) => { S.ptab = b.dataset.k; return show(); }, gtab: (b) => { S.gtab = b.dataset.k; return show(); }, kind: (b) => { S.kind = Number(b.dataset.k); return show(); },
   user: (b, id) => { S.page = 'Users'; S.user = id; S.ptab = 'money'; scrollTo(0, 0); return show(); }, back: () => { S.user = null; return show(); },
+  menu: () => { S.menu = !S.menu; return show(); },
   mypass: () => { ask('Change my password', field('Password now', 'old', '', 'type="password" autocomplete="current-password"') + field('New password, 8 letters or more', 'pass', '', 'type="password" minlength="8" autocomplete="new-password"'), 'Change password', async (f) => { await call('pass', { old: f.old.value, pass: f.pass.value }); note('Your password is changed'); }); },
   block: (b, id) => { const p = S.data.people[id]; const f = ask(`Block ${p.name}?`, `<small>The user leaves the room right away and cannot log in.</small><b>For how long</b>${pills('days', [['1', '1 day'], ['7', '7 days'], ['30', '30 days'], ['0', 'Until I unblock']], '7')}<b>Why</b>${pills('why', ['Bad language', 'Fake account', 'Cheating coins', 'Wrong video', 'Other'].map((x) => [x, x]), 'Bad language')}<label class="f">Note for yourself, the user does not see it<textarea name="memo" maxlength="300"></textarea></label><div class="line"><span><b>Block this phone too</b><small>No new account from the same phone</small></span>${sw(false, 'flip', 'Block this phone too')}</div>`, 'Block user', async (f) => { await call('block', { id, days: Number(picked(f, 'days')), reason: picked(f, 'why'), note: f.memo.value, device: $('.sw', f).getAttribute('aria-checked') === 'true' }); note(`${p.name} is blocked`, () => doing.unblock(null, id)); }, { red: true }); return f && undefined; },
   flip: (b) => b.setAttribute('aria-checked', b.getAttribute('aria-checked') !== 'true'),
@@ -362,6 +366,7 @@ function moneyBox(id) {
 }
 
 document.addEventListener('click', (e) => {
+  if (S.menu && !e.target.closest('[data-do=menu]')) { S.menu = false; $('.menu')?.remove(); $('[data-do=menu]')?.setAttribute('aria-expanded', 'false'); }
   const b = e.target.closest('[data-do]'); if (!b) return;
   const id = b.closest('[data-id]')?.dataset.id, w = Number(b.closest('[data-w]')?.dataset.w);
   if (b.dataset.do === 'fill' || b.dataset.do === 'pill' || b.dataset.do === 'flip' || b.dataset.do === 'shut') return doing[b.dataset.do](b);
