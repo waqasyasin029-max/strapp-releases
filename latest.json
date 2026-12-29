@@ -1,7 +1,7 @@
 {
-  "build": 18,
-  "version": "0.14.0",
-  "notes": "New Me screen with Wallet, one Create page for audio and video, choose your own ID with coins, moving frames for everyone in the room, messages from STRAPP in Activity, reports and Help Desk answers, better security",
-  "apk": "strapp-0.14.0.apk",
-  "sha256": "3e690dcc540c78bc7317249263ca9d16bad8c3ce1abb0f4f3819a0443e216609"
+  "build": 19,
+  "version": "0.15.0",
+  "notes": "Real messages, follows, fans and Moments, families, agencies and leaderboard, your own profile picture and room background seen by everyone, dark background switch in audio rooms, your things come back on a new phone, new white toasts",
+  "apk": "strapp-0.15.0.apk",
+  "sha256": "8d7e1abad6d527d3ff27d7683a125e6dfe59ec630bcec4ffbc2a9bfda7e5a9b6"
 }
