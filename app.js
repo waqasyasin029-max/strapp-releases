@@ -2,6 +2,7 @@
 if (window.top !== window) { document.documentElement.textContent = ''; throw new Error('not inside another page'); } // no look-alike around the dashboard
 const SERVER = 'https://gjmhtrriqsizitxbgrty.supabase.co/functions/v1/strapp-admin'; // the one address to change for a new server
 const CARE = 'https://gjmhtrriqsizitxbgrty.supabase.co/functions/v1/strapp-complaints'; // complaints
+const AGENCY = 'https://gjmhtrriqsizitxbgrty.supabase.co/functions/v1/strapp-agencies'; // making and looking after agencies
 const POSTS = 'https://gjmhtrriqsizitxbgrty.supabase.co/functions/v1/strapp-posts'; // Moments of one person
 const DROP = 'https://gjmhtrriqsizitxbgrty.supabase.co/functions/v1/strapp-drop'; // takes a bad room background away
 const LOOK = 'https://gjmhtrriqsizitxbgrty.supabase.co/functions/v1/strapp-look'; // colours of the app
@@ -18,7 +19,7 @@ const READY = ['Phoenix Fire', 'Golden Eagle', 'Royal Amethyst', 'Emerald Garden
 const FOLDERS = [['Official', 'Official'], ['Announce', 'Announce'], ['Event', 'Event']];
 const LENGTHS = [['9', '9 numbers'], ['8', '8 numbers'], ['7', '7 numbers'], ['6', '6 numbers']];
 const LUCKY = [['same', 'Four the same', '7777123'], ['run', 'Five in a row', '1234590'], ['pair', 'Pairs all through', '74747474']];
-const WHY = { 'not enough': 'There is not enough to take back', 'slow down': 'Too many tries. Wait a few minutes', 'name taken': 'A gift with this name is already there', 'not a picture': 'Choose a PNG, JPG or WebP picture under 3 MB', 'not an animation': 'This is not an SVGA 2 file', 'too big': 'This file is too big. 12 MB is the most', 'bad number': 'Check the number', 'bad form': 'Fill in every field', 'bad colour': 'Choose the colour again', 'already gone': 'This message is already gone', 'already done': 'This one is already done', 'cannot remove': 'This came with the app. Switch it off instead', 'wrong code': 'This code is not right. Use the newest one in your phone', 'not allowed': 'Open the dashboard from its own address', 'wrong': 'The username or password is not right', 'locked': 'Too many wrong tries. Try again in 15 minutes', 'server': 'The server had a problem. Try again' };
+const WHY = { 'bad name': 'The name needs at least 3 letters', 'no such person': 'No user has this ID', 'in another': 'This user is in an agency already', 'already in one': 'This user is in an agency already', 'already sent': 'This user has a request waiting. Answer it under Requests', full: 'An agency can have 300 people', 'is owner': 'Choose another owner first', 'already gone': 'This is not there any more. Open the page again', 'bad steps': 'Each step needs more diamonds and at least the same percent as the one before. 50% is the most', 'not enough': 'There is not enough to take back', 'slow down': 'Too many tries. Wait a few minutes', 'name taken': 'A gift with this name is already there', 'not a picture': 'Choose a PNG, JPG or WebP picture under 3 MB', 'not an animation': 'This is not an SVGA 2 file', 'too big': 'This file is too big. 12 MB is the most', 'bad number': 'Check the number', 'bad form': 'Fill in every field', 'bad colour': 'Choose the colour again', 'already gone': 'This message is already gone', 'already done': 'This one is already done', 'cannot remove': 'This came with the app. Switch it off instead', 'wrong code': 'This code is not right. Use the newest one in your phone', 'not allowed': 'Open the dashboard from its own address', 'wrong': 'The username or password is not right', 'locked': 'Too many wrong tries. Try again in 15 minutes', 'server': 'The server had a problem. Try again' };
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -85,9 +86,9 @@ function enter() {
 }
 
 // ------------------------------------------------------------------- pages
-const NAV = [['', [['Overview', 'home']]], ['People', [['Users', 'users'], ['Rooms', 'mic'], ['Complaints', 'flag']]], ['Money', [['Gifts', 'gift'], ['Store', 'bag'], ['Withdraw', 'wallet'], ['IDs', 'hash']]], ['App', [['Messages', 'bell'], ['App control', 'gear'], ['History', 'clock']]]];
+const NAV = [['', [['Overview', 'home']]], ['People', [['Users', 'users'], ['Rooms', 'mic'], ['Agencies', 'agency'], ['Complaints', 'flag']]], ['Money', [['Gifts', 'gift'], ['Store', 'bag'], ['Withdraw', 'wallet'], ['IDs', 'hash']]], ['App', [['Messages', 'bell'], ['App control', 'gear'], ['History', 'clock']]]];
 function frame(head, body) {
-  const news = { Withdraw: S.waiting, Complaints: S.care }, me = S.me || 'Owner', was = $('nav .links'), at = was && [was.scrollLeft, was.scrollTop], page = $('nav .on')?.dataset.k;
+  const news = { Withdraw: S.waiting, Agencies: S.agWait, Complaints: S.care }, me = S.me || 'Owner', was = $('nav .links'), at = was && [was.scrollLeft, was.scrollTop], page = $('nav .on')?.dataset.k;
   $('#app').innerHTML = `<div class="frame"><nav aria-label="Pages"><span class="brand"><i><b></b><b></b><b></b></i>STRAPP</span><div class="links">${NAV.map(([t, l]) => `${t ? `<span class="group">${t}</span>` : ''}${l.map(([k, i]) => `<button data-do="go" data-k="${k}" class="${k === S.page ? 'on' : ''}" ${k === S.page ? 'aria-current="page"' : ''}><img src="img/i_${i}.svg" width="21" height="21" alt="">${k}${news[k] ? `<span class="badge">${n(news[k])}</span>` : ''}</button>`).join('')}`).join('')}</div><div class="mine">${S.menu ? '<div class="menu"><button data-do="mypass">Change my password</button><button data-do="phoneCode">Code from my phone</button><button data-do="out" class="small">Log out</button></div>' : ''}<button data-do="menu" aria-expanded="${!!S.menu}"><span class="letter">${esc(me[0].toUpperCase())}</span><span class="name"><b>${esc(me)}</b><small>Owner</small></span></button><button data-do="out" aria-label="Log out" title="Log out"><img src="img/i_out.svg" width="21" height="21" alt=""></button></div></nav><main><div class="head"><h1>${esc(S.user ? 'User' : S.page)}</h1><div>${head}</div></div>${body}</main></div>`;
   const l = $('nav .links'); if (at) l.scrollTo(...at);
   if (page !== S.page) { const b = $('.on', l); if (b) l.scrollTo(b.offsetLeft - l.offsetLeft - 40, Math.max(0, b.offsetTop - l.offsetTop - l.clientHeight + 60)); }
@@ -125,6 +126,19 @@ const pages = {
   async Withdraw() {
     const { payouts } = await call('payouts'); S.waiting = payouts.filter((w) => w.status === 'Waiting').length;
     frame('', `<div class="card tw">${payouts.length ? `<table><thead><tr><th>User</th><th>Diamonds</th><th>Account</th><th>Asked on</th><th></th></tr></thead><tbody>${payouts.map((w) => `<tr data-id="${esc(w.person)}" data-w="${w.id}"><td><button class="who" data-do="user">${face(w.people?.avatar)}<span><b>${esc(w.people?.name)}</b><small>ID ${esc(w.person)}</small></span></button></td><td>${money('diamonds', n(w.diamonds))}</td><td>${esc(w.account)}</td><td>${when(w.at)}</td><td>${w.status === 'Waiting' ? '<button class="btn s bad" data-do="refuse">Refuse</button> <button class="btn s" data-do="paid">Mark as paid</button>' : `<span class="${w.status === 'Paid' ? 'green' : 'redt'}">${esc(w.status)}</span>`}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Nobody has asked for a withdraw yet</p>'}</div><small>The dashboard does not send money. Send it yourself, then press Mark as paid.</small>`);
+  },
+  async Agencies() {
+    const st = S.atab ??= 'Open', d = S.data.ag = await call('list', { status: st === 'Waiting' ? 'Waiting' : 'Open', q: S.aq || '' }, AGENCY); S.agWait = d.waiting;
+    const by = d.by = Object.fromEntries(d.list.map((g) => [g.id, g])), top = tabs([['Open', 'Agencies'], ['Waiting', `Requests ${d.waiting || ''}`], ['Rates', 'Commission']], st, 'atab');
+    S.data.people = { ...S.data.people, ...Object.fromEntries(d.list.flatMap((g) => [g.owner, g.asker, g.bd]).filter(Boolean).map((p) => [p.id, { ...S.data.people?.[p.id], ...p }])) };
+    const who = (p, t) => p ? `<div data-id="${esc(p.id)}"><button class="who" data-do="user">${face(p.avatar)}<span><b>${esc(p.name)}</b><small>${t}, ID ${esc(p.id)}</small></span></button></div>` : '';
+    const share = (r, m) => Math.floor(m * r.findLast((x) => m >= x[0])[1] / 100);
+    if (st === 'Rates') {
+      const GR = { agency: ['E', 'D', 'C', 'B', 'A'], host: ['T', 'B', 'A', 'S'] }, t = (k, name) => `<div class="card wide"><h2>${name}</h2>${d.rates[k].map(([a, p], i) => `<div class="line"><span><b>Grade ${GR[k][i]}</b><small>${i ? 'From ' + n(a) + ' diamonds in a month' : 'From the start'}</small></span><b>${n(p)}%</b></div>`).join('')}</div>`;
+      return frame('<button class="btn" data-do="agRates">Change</button>', `${top}<div class="cols">${t('agency', 'Agency owner')}${t('host', 'Host')}</div><small>The app shows this to owners and hosts. Nothing is paid by itself.</small>`);
+    }
+    if (st === 'Waiting') return frame('', `${top}${d.list.map((g) => `<article class="card care" data-a="${esc(g.id)}"><div class="head"><span class="who">${face(g.avatar)}<span><b>${esc(g.name)}</b><small>${esc(g.country)}, asked ${when(g.at)}</small></span></span></div><div class="carewho">${who(g.asker, 'Wants to own it')}${who(g.bd, 'Admin or BD')}</div><div>${[['Real name', g.details.real], ['Phone', g.details.phone], ['Address', g.details.address]].filter((x) => x[1]).map(([a, b]) => `<div class="fact"><span>${a}</span><b>${esc(b)}</b></div>`).join('')}</div><div class="row"><button class="btn s bad" data-do="agNo">Refuse</button><button class="btn s" data-do="agYes">Accept</button></div></article>`).join('') || '<div class="card"><p class="empty">No requests are waiting</p></div>'}`);
+    frame('<button class="btn" data-do="agNew">Create agency</button>', `${top}<div class="card tw">${d.list.length ? `<table><thead><tr><th>Agency</th><th>Owner</th><th>People</th><th>Today</th><th>This month</th><th>Commission</th><th></th></tr></thead><tbody>${d.list.map((g) => `<tr data-a="${esc(g.id)}"><td><span class="who">${face(g.avatar)}<span><b>${esc(g.name)}</b><small>ID ${esc(g.id)}${g.country ? ', ' + esc(g.country) : ''}</small></span></span></td><td>${who(g.owner, 'Owner')}</td><td>${n(g.members)}</td><td>${money('diamonds', n(g.today))}</td><td>${money('diamonds', n(g.month))}</td><td>${money('diamonds', n(share(d.rates.agency, g.month)))}</td><td><button class="btn two s" data-do="agOpen">Open</button></td></tr>`).join('')}</tbody></table>` : '<p class="empty">No agency yet. Create the first one.</p>'}</div>`);
   },
   async Complaints() {
     const st = S.ctab ??= 'New', kinds = KINDS_C.find(([k]) => k === (S.ckind ??= 'All'))[2], { complaints: list, counts } = await call('list', { status: st, kinds }, CARE);
@@ -266,6 +280,24 @@ const sentPicture = async () => files.jobs?.[0]?.blob ? { picture: await send('p
 const sentShow = async () => files.show ? { show: await send('show', files.show) } : {};
 const ready = () => { if ($('[data-busy]')) throw new Error('Wait until the file is ready'); };
 
+/// Makes an agency, or changes one.
+function agForm(g) {
+  let blob = null;
+  const f = ask(g ? 'Change agency' : 'Create agency', `<label class="drop agpic"><input type="file" accept="image/png,image/webp,image/jpeg"><img src="${esc(pic(g?.avatar ?? 'avatar6.jpg'))}" alt=""><span><b>Picture</b><small>Tap to choose, it is cut to a square</small></span></label>${field('Agency name', 'name', g?.name, 'maxlength="30" required')}${field('Country', 'country', g?.country ?? 'Pakistan', 'maxlength="40"')}${g ? '' : field('ID of the owner', 'person', '', 'inputmode="numeric" maxlength="12" required')}`, g ? 'Save' : 'Create', async (f) => {
+    const more = { name: f.elements.name.value.trim(), country: f.country.value.trim(), ...(blob ? { avatar: await send('picture', blob) } : {}) };
+    await (g ? call('edit', { id: g.id, ...more }, AGENCY) : call('make', { person: f.person.value.trim(), ...more }, AGENCY)); if (!g) S.atab = 'Open'; note(g ? 'Saved' : 'The agency is open. Its owner got a message');
+  });
+  $('.agpic input', f).onchange = (e) => run(async () => {
+    const x = await createImageBitmap(e.target.files[0]).catch(() => { throw new Error(WHY['not a picture']); }), c = document.createElement('canvas'), s = Math.min(x.width, x.height); c.width = c.height = 512;
+    c.getContext('2d').drawImage(x, (x.width - s) / 2, (x.height - s) / 2, s, s, 0, 0, 512, 512); $('.agpic img', f).src = c.toDataURL('image/webp', 0.9); blob = await new Promise((r) => c.toBlob(r, 'image/webp', 0.9));
+  });
+}
+/// The people of one agency.
+async function agOne(id) {
+  const g = S.ag = { ...S.data.ag.by[id], people: (await call('people', { id }, AGENCY)).people };
+  $('#over').innerHTML = `<div class="box agbox" role="dialog" aria-modal="true" aria-label="${esc(g.name)}"><h2>${esc(g.name)}</h2><small>ID ${esc(g.id)}. Last month: ${n(g.last)} diamonds</small><div class="posts">${g.people.map((m) => `<div class="post" data-h="${esc(m.id)}">${face(m.avatar)}<span class="grow"><b>${esc(m.name)}</b><small>${m.role === 'Owner' ? 'Owner' : 'Host'}, ID ${esc(m.id)}. Today ${n(m.today)}, this month ${n(m.month)}</small></span>${m.role === 'Owner' ? '' : '<button class="btn two s" data-do="agOwner">Make owner</button><button class="btn s bad" data-do="agOut">Remove</button>'}</div>`).join('')}</div><div class="two-b ag"><button class="btn" data-do="agAdd">Add host</button><button class="btn two" data-do="agEdit">Change</button><button class="btn red" data-do="agClose">Close agency</button><button class="btn two" data-do="shut">Done</button></div></div>`;
+}
+
 const doing = {
   go: (b) => { S.page = b.dataset.k; S.user = null; scrollTo(0, 0); return show(); },
   out: async () => { try { await call('out'); } finally { keep(''); enter(); } },
@@ -289,6 +321,20 @@ const doing = {
   test: (b, id) => { const on = b.getAttribute('aria-checked') !== 'true'; if (!on) return call('set', { id, unlimited: false }).then(show); ask('Make this a test account?', '<small>Coins, diamonds and silver never run out for this user. Use it only for testing.</small>', 'Make test account', () => call('set', { id, unlimited: true })); },
   ctab: (b) => { S.ctab = b.dataset.k; scrollTo(0, 0); return show(); }, ckind: (b) => { S.ckind = b.dataset.k; scrollTo(0, 0); return show(); },
   careMove: async (b) => { const c = S.data.care[b.closest('[data-c]').dataset.c], old = c.status, k = b.dataset.k, go = (status) => call('answer', { id: c.id, status }, CARE).then(show); await go(k); note(`Complaint #${c.id} is now in ${k}`, () => go(old)); },
+  atab: (b) => { S.atab = b.dataset.k; return show(); },
+  agNew: () => agForm(),
+  agEdit: () => agForm(S.ag),
+  agYes: (b) => { const g = S.data.ag.by[b.closest('[data-a]').dataset.a]; ask(`Open ${g.name}?`, `<p>${esc(g.asker?.name ?? 'The user')} becomes the owner and gets a message.</p>`, 'Accept', () => call('answer', { id: g.id, yes: true }, AGENCY)); },
+  agNo: (b) => { const g = S.data.ag.by[b.closest('[data-a]').dataset.a]; ask(`Refuse ${g.name}?`, '<p>The user gets a message and can ask again.</p>', 'Refuse', () => call('answer', { id: g.id, yes: false }, AGENCY), { red: true }); },
+  agOpen: (b) => agOne(b.closest('[data-a]').dataset.a),
+  agAdd: () => { const g = S.ag; ask(`Add a host to ${g.name}`, field('ID of the user', 'person', '', 'inputmode="numeric" maxlength="12" required'), 'Add', async (f) => { await call('add', { id: g.id, person: f.person.value.trim() }, AGENCY); note('Added'); }); },
+  agOwner: (b) => { const g = S.ag, m = g.people.find((x) => x.id === b.closest('[data-h]').dataset.h); ask(`Make ${m.name} the owner?`, `<p>The owner of ${esc(g.name)} now becomes a host.</p>`, 'Make owner', () => call('owner', { id: g.id, person: m.id }, AGENCY)); },
+  agOut: (b) => { const g = S.ag, m = g.people.find((x) => x.id === b.closest('[data-h]').dataset.h); ask(`Remove ${m.name}?`, `<p>Gifts to this user do not count for ${esc(g.name)} any more.</p>`, 'Remove', () => call('remove', { id: g.id, person: m.id }, AGENCY), { red: true }); },
+  agClose: () => { const g = S.ag; ask(`Close ${g.name}?`, '<p>All its people leave it and its numbers are deleted. This cannot be undone.</p>', 'Close agency', () => call('close', { id: g.id }, AGENCY), { red: true }); },
+  agRates: () => {
+    const r = S.data.ag.rates, part = (k, name) => `<b>${name}</b>${r[k].map(([a, p], i) => `<div class="two-f">${i ? field('From diamonds', `${k}a${i}`, n(a), 'inputmode="numeric" required') : field('From', `${k}a0`, '0', 'disabled')}${field('Percent', `${k}p${i}`, p, 'inputmode="numeric" required')}</div>`).join('')}`;
+    ask('Commission', part('agency', 'Agency owner') + part('host', 'Host'), 'Save', async (f) => { const get = (k) => r[k].map((_, i) => [i ? whole(f[`${k}a${i}`].value) : 0, whole(f[`${k}p${i}`].value)]); await call('rates', { agency: get('agency'), host: get('host') }, AGENCY); note('Saved. The app shows it now'); });
+  },
   posts: async () => {
     const id = S.user, l = (await call('posts', { id }, POSTS)).posts || [];
     $('#over').innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-label="Moments"><h2>Moments</h2><div class="posts">${l.map((m) => `<div class="post" data-m="${Number(m.id)}"><small>${when(m.at)}, ${esc(m.who)}</small>${m.text ? `<p>${esc(m.text)}</p>` : ''}${(m.pictures || []).map((x) => `<img src="${esc(pic(x))}" alt="">`).join('')}<button class="btn s bad" data-do="unpost">Delete</button></div>`).join('') || '<p>This user has no Moments.</p>'}</div><div class="two-b"><button type="button" class="btn two" data-do="shut">Close</button></div></div>`;
