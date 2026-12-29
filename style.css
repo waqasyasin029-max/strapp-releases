@@ -53,3 +53,7 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:60
 
 .mpic{width:84px;height:48px;border-radius:10px;object-fit:cover;flex:none}.grow{flex:1;min-width:0}.mtext{display:block;margin:3px 0;overflow-wrap:anywhere}
 .num{letter-spacing:.06em;font-size:17px}.two-s{white-space:nowrap}
+
+.caretabs{display:flex;flex-wrap:wrap;gap:12px}.care{display:flex;flex-direction:column;gap:12px}.care p,.care blockquote{margin:0;max-width:70ch;overflow-wrap:anywhere}.care blockquote{padding:10px 14px;border-radius:12px;background:var(--page)}.care .head small{display:block}
+.carewho{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:flex-start}.care .more{display:block;margin-top:4px;color:#B4232C;font-weight:700}.tag{padding:4px 12px;border-radius:12px;background:var(--page);font-size:13px;font-weight:700}.tag.New{background:#FDE7EC;color:#B4232C}.tag.Working{background:#FFF1D6;color:#8A5200}.tag.Solved{background:#DDF5E5;color:#14703A}
+.say{align-self:flex-start;max-width:min(70ch,85%);padding:10px 14px;border-radius:14px;background:var(--page);overflow-wrap:anywhere}.say.us{align-self:flex-end;background:#F0E6F7}.say small{display:block}.cpics{display:flex;gap:8px;margin-top:4px}.cpics img{width:84px;height:84px;object-fit:cover;border-radius:12px;display:block}.acts{display:flex;flex-wrap:wrap;gap:8px}

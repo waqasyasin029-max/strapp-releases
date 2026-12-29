@@ -1,10 +1,14 @@
 'use strict';
 if (window.top !== window) { document.documentElement.textContent = ''; throw new Error('not inside another page'); } // no look-alike around the dashboard
 const SERVER = 'https://gjmhtrriqsizitxbgrty.supabase.co/functions/v1/strapp-admin'; // the one address to change for a new server
+const CARE = 'https://gjmhtrriqsizitxbgrty.supabase.co/functions/v1/strapp-complaints'; // complaints
 const FILES = 'https://gjmhtrriqsizitxbgrty.supabase.co/storage/v1/object/public/';
 const KINDS = ['Rides', 'Frames', 'Mic wave', 'Profile card', 'Room Theme', 'Chat Bubble'];
 const COLOURS = [['', '#E63EA6', 'STRAPP pink'], ['#BB4BF7', '#BB4BF7', 'Purple'], ['#F43F5E', '#F43F5E', 'Rose'], ['#F97316', '#F97316', 'Orange'], ['#D99A06', '#D99A06', 'Gold'], ['#16A34A', '#16A34A', 'Green'], ['#0D9488', '#0D9488', 'Teal'], ['#2563EB', '#2563EB', 'Blue'], ['#6366F1', '#6366F1', 'Indigo'], ['#334155', '#334155', 'Midnight']];
 const FEATURES = [['video', 'Video rooms', 'Go live on camera'], ['audio', 'Audio rooms', '2 to 30 seats'], ['pk', 'PK match', 'Two hosts, one battle'], ['moments', 'Moments', 'Photos and comments'], ['games', 'Games', 'The Games tab on Home'], ['recharge', 'Test recharge', 'Coins without real payment'], ['withdraw', 'Withdraw', 'People can ask for money'], ['signups', 'New sign ups', 'Off stops new accounts'], ['beauty', 'Beauty and filters', 'In video rooms'], ['changeId', 'New ID with coins', 'People buy the number they like']];
+const KINDS_C = [['All', 'All', ['User', 'Room', 'Moment', 'Message', 'Help', 'Feedback']], ['Reports', 'Reports', ['User', 'Room', 'Moment', 'Message']], ['Help', 'Help Desk', ['Help']], ['Feedback', 'Feedback', ['Feedback']]];
+const CARE_T = { User: 'About a user', Room: 'About a room', Moment: 'About a moment', Message: 'About a message', Help: 'Help Desk', Feedback: 'Feedback' };
+const CARE_S = { New: 'New', Working: 'Working', Solved: 'Solved', Closed: 'Closed' };
 const FOLDERS = [['Official', 'Official'], ['Announce', 'Announce'], ['Event', 'Event']];
 const LENGTHS = [['9', '9 numbers'], ['8', '8 numbers'], ['7', '7 numbers'], ['6', '6 numbers']];
 const LUCKY = [['same', 'Four the same', '7777123'], ['run', 'Five in a row', '1234590'], ['pair', 'Pairs all through', '74747474']];
@@ -29,9 +33,9 @@ let token = ''; try { token = sessionStorage.getItem('admin') || ''; } catch (_)
 const S = { page: 'Overview', user: null, tab: 'all', sort: 'last_seen', q: '', at: 0, ptab: 'money', gtab: 'gift', kind: 1, data: {}, waiting: 0 };
 const keep = (t) => { token = t; try { t ? sessionStorage.setItem('admin', t) : sessionStorage.removeItem('admin'); } catch (_) {} };
 
-async function call(a, more = {}) {
+async function call(a, more = {}, to = SERVER) {
   let r;
-  try { r = await fetch(SERVER, { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin': token }, body: JSON.stringify({ a, ...more }) }); } catch (_) { throw new Error('No internet. Try again'); }
+  try { r = await fetch(to, { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin': token }, body: JSON.stringify({ a, ...more }) }); } catch (_) { throw new Error('No internet. Try again'); }
   return answer(r);
 }
 async function send(kind, file) {
@@ -74,14 +78,14 @@ function enter() {
 }
 
 // ------------------------------------------------------------------- pages
-const NAV = ['Overview', 'Users', 'Rooms', 'Gifts', 'Store', 'Withdraw', 'Messages', 'IDs', 'App control', 'History'];
-const ICON = ['home', 'users', 'mic', 'gift', 'bag', 'wallet', 'bell', 'hash', 'gear', 'clock'];
+const NAV = ['Overview', 'Users', 'Rooms', 'Gifts', 'Store', 'Withdraw', 'Complaints', 'Messages', 'IDs', 'App control', 'History'];
+const ICON = ['home', 'users', 'mic', 'gift', 'bag', 'wallet', 'flag', 'bell', 'hash', 'gear', 'clock'];
 function frame(head, body) {
-  $('#app').innerHTML = `<div class="frame"><nav><span class="brand">STRAPP Admin</span>${NAV.map((t, i) => `<button data-do="go" data-k="${t}" class="${t === S.page ? 'on' : ''}"><img src="img/i_${ICON[i]}.svg" width="20" height="20" alt="">${t}${t === 'Withdraw' && S.waiting ? `<span class="badge">${S.waiting}</span>` : ''}</button>`).join('')}<span class="gap"></span><button data-do="mypass">Change my password</button><button data-do="phoneCode">Code from my phone</button><button data-do="out">Log out</button></nav><main><div class="head"><h1>${esc(S.user ? 'User' : S.page)}</h1><div>${head}</div></div>${body}</main></div>`;
+  $('#app').innerHTML = `<div class="frame"><nav><span class="brand">STRAPP Admin</span>${NAV.map((t, i) => `<button data-do="go" data-k="${t}" class="${t === S.page ? 'on' : ''}"><img src="img/i_${ICON[i]}.svg" width="20" height="20" alt="">${t}${t === 'Withdraw' && S.waiting ? `<span class="badge">${S.waiting}</span>` : ''}${t === 'Complaints' && S.care ? `<span class="badge">${S.care}</span>` : ''}</button>`).join('')}<span class="gap"></span><button data-do="mypass">Change my password</button><button data-do="phoneCode">Code from my phone</button><button data-do="out">Log out</button></nav><main><div class="head"><h1>${esc(S.user ? 'User' : S.page)}</h1><div>${head}</div></div>${body}</main></div>`;
 }
 const pages = {
   async Overview() {
-    const o = S.data.o = await call('overview'); S.waiting = o.payouts;
+    const [o, k] = await Promise.all([call('overview'), call('counts', {}, CARE).catch(() => ({}))]); S.data.o = o; S.waiting = o.payouts; S.care = k.New ?? 0;
     const top = Math.max(1, ...o.week.map((d) => d.n)), num = (l, x, s) => `<div class="card num"><span>${l}</span><b>${n(x)}</b><small>${s}</small></div>`;
     frame('', `<div class="row">${num('All users', o.all, `${n(o.today)} new in 24 hours`)}${num('Online now', o.online, `${n(o.inRooms)} in rooms`)}${num('Live rooms', o.rooms.filter((r) => r.open).length, `${n(o.vip)} VIP users in all`)}${num('Withdraws waiting', o.payouts, o.payouts ? 'Open Withdraw to answer' : 'Nothing to do')}</div><div class="cols"><div class="card stack wide"><h2>New users this week</h2><div class="bars">${o.week.map((d) => `<div><b>${d.n}</b><i data-h="${Math.round(d.n / top * 200)}"></i>${new Date(d.day).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })}</div>`).join('')}</div></div><div class="card wide"><h2>Live now</h2>${roomRows(o.rooms) || '<p class="empty">Nobody is in a room now</p>'}</div></div>`);
     $$('[data-h]').forEach((e) => e.style.height = e.dataset.h + 'px');
@@ -112,6 +116,13 @@ const pages = {
   async Withdraw() {
     const { payouts } = await call('payouts'); S.waiting = payouts.filter((w) => w.status === 'Waiting').length;
     frame('', `<div class="card tw">${payouts.length ? `<table><thead><tr><th>User</th><th>Diamonds</th><th>Account</th><th>Asked on</th><th></th></tr></thead><tbody>${payouts.map((w) => `<tr data-id="${esc(w.person)}" data-w="${w.id}"><td><button class="who" data-do="user">${face(w.people?.avatar)}<span><b>${esc(w.people?.name)}</b><small>ID ${esc(w.person)}</small></span></button></td><td>${money('diamonds', n(w.diamonds))}</td><td>${esc(w.account)}</td><td>${when(w.at)}</td><td>${w.status === 'Waiting' ? '<button class="btn s bad" data-do="refuse">Refuse</button> <button class="btn s" data-do="paid">Mark as paid</button>' : `<span class="${w.status === 'Paid' ? 'green' : 'redt'}">${esc(w.status)}</span>`}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">Nobody has asked for a withdraw yet</p>'}</div><small>The dashboard does not send money. Send it yourself, then press Mark as paid.</small>`);
+  },
+  async Complaints() {
+    const st = S.ctab ??= 'New', kinds = KINDS_C.find(([k]) => k === (S.ckind ??= 'All'))[2], { complaints: list, counts } = await call('list', { status: st, kinds }, CARE);
+    S.care = counts.New; S.data.care = Object.fromEntries(list.map((c) => [c.id, c])); S.data.people = { ...S.data.people, ...Object.fromEntries(list.flatMap((c) => [c.from, c.about]).filter(Boolean).map((p) => [p.id, { ...S.data.people?.[p.id], ...p }])) };
+    const who = (p, t) => `<button class="who" data-do="user" data-who="${esc(p.id)}">${face(p.avatar)}<span><b>${esc(p.name)}</b><small>${t}, ID ${esc(p.id)}</small></span></button>`, pics = (l) => l?.length ? `<div class="cpics">${l.map((x) => `<a href="${esc(pic(x))}" target="_blank" rel="noopener noreferrer"><img src="${esc(pic(x))}" alt="Picture from the user"></a>`).join('')}</div>` : '';
+    const one = (c) => `<article class="card care" data-c="${Number(c.id)}"><div class="head"><div><b>${esc(c.reason || CARE_T[c.kind])}</b><small>#${Number(c.id)}, ${CARE_T[c.kind]}, ${when(c.at)}</small></div><span class="tag ${c.status}">${CARE_S[c.status]}</span></div><div class="carewho" ><div data-id="${esc(c.from.id)}">${who(c.from, 'Sent by')}</div>${c.about ? `<div data-id="${esc(c.about.id)}">${who(c.about, 'About')}${c.about.others ? `<small class="more">${n(c.about.others)} more ${c.about.others === 1 ? 'person' : 'people'} complained about this user in 90 days</small>` : ''}</div>` : c.about_name ? `<div><small>About</small> <b>${esc(c.about_name)}</b></div>` : ''}</div>${c.quote ? `<blockquote>${esc(c.quote)}</blockquote>` : ''}${c.body ? `<p>${esc(c.body)}</p>` : ''}${pics(c.pictures)}${c.contact ? `<small>WhatsApp: ${esc(c.contact)}</small>` : ''}${c.talk.map((t) => `<div class="say ${t.me ? '' : 'us'}"><small>${t.me ? esc(c.from.name) : 'You'}, ${when(t.at)}</small>${esc(t.text)}${pics(t.pics)}</div>`).join('')}<div class="acts">${c.status === 'Solved' || c.status === 'Closed' ? '<button class="btn two s" data-do="careMove" data-k="New">Open again</button>' : `<button class="btn s" data-do="careReply">Reply</button>${c.status === 'New' ? '<button class="btn two s" data-do="careMove" data-k="Working">Start working</button>' : ''}<button class="btn two s" data-do="careMove" data-k="Solved">Mark as solved</button><button class="btn two s" data-do="careMove" data-k="Closed">Close, nothing wrong</button>`}${c.about ? `<span data-id="${esc(c.about.id)}">${c.about.blocked ? '<button class="btn two s" data-do="unblock">Unblock user</button>' : '<button class="btn s bad" data-do="block">Block user</button>'}</span>` : ''}</div></article>`;
+    frame('', `<div class="caretabs">${tabs([['New', `New ${counts.New || ''}`], ['Working', `Working ${counts.Working || ''}`], ['Solved', 'Solved'], ['Closed', 'Closed']], st, 'ctab')}${tabs(KINDS_C, S.ckind, 'ckind')}</div>${list.map(one).join('') || `<div class="card"><p class="empty">${st === 'New' ? 'No new complaints' : 'Nothing here'}</p></div>`}${list.length === 50 ? '<small>The newest 50 show here. Answer them and the older ones come up.</small>' : ''}`);
   },
   async Messages() {
     const k = S.mtab ??= 'Official', list = (await call('notices', { kind: k })).notices; S.data.notes = Object.fromEntries(list.map((x) => [x.id, x]));
@@ -244,6 +255,9 @@ const doing = {
   vip: (b, id) => { const p = S.data.people[id]; ask(`VIP of ${p.name}`, `${pills('vip', [['0', 'None'], ...[1, 2, 3, 4, 5, 6, 7].map((x) => [String(x), 'VIP ' + x])], String(p.vip))}${field('For how many days', 'days', '30', 'inputmode="numeric"')}`, 'Save VIP', async (f) => { await call('set', { id, vip: Number(picked(f, 'vip')), days: whole(f.days.value) || 30 }); note('VIP changed'); }); },
   role: (b, id) => { const p = S.data.people[id]; ask(`Role of ${p.name}`, pills('role', ['User', 'Host', 'Agency', 'Admin'].map((x) => [x, x]), p.role), 'Save role', async (f) => { await call('set', { id, role: picked(f, 'role') }); note('Role changed'); }); },
   test: (b, id) => { const on = b.getAttribute('aria-checked') !== 'true'; if (!on) return call('set', { id, unlimited: false }).then(show); ask('Make this a test account?', '<small>Coins, diamonds and silver never run out for this user. Use it only for testing.</small>', 'Make test account', () => call('set', { id, unlimited: true })); },
+  ctab: (b) => { S.ctab = b.dataset.k; scrollTo(0, 0); return show(); }, ckind: (b) => { S.ckind = b.dataset.k; scrollTo(0, 0); return show(); },
+  careMove: async (b) => { const c = S.data.care[b.closest('[data-c]').dataset.c], old = c.status, k = b.dataset.k, go = (status) => call('answer', { id: c.id, status }, CARE).then(show); await go(k); note(`Complaint #${c.id} is now in ${k}`, () => go(old)); },
+  careReply: (b) => { const c = S.data.care[b.closest('[data-c]').dataset.c]; ask(`Reply to ${c.from.name}`, `<small>It shows in the app under Message, Activity, Official, and in the complaint.</small><label class="f">Your answer<textarea name="reply" maxlength="300" required></textarea></label><b>After sending</b>${pills('state', [['Working', 'Keep working on it'], ['Solved', 'It is solved']], 'Working')}`, 'Send reply', async (f) => { const t = f.reply.value.trim(); if (!t) throw new Error('Write the answer'); await call('answer', { id: c.id, reply: t, status: picked(f, 'state') }, CARE); note(`Sent to ${c.from.name}`); }); },
   tell: (b, id) => writeTo(id), tellAll: () => writeTo(null), mtab: (b) => { S.mtab = b.dataset.k; return show(); },
   noteChange: (b) => writeTo(null, S.data.notes[b.closest('[data-m]').dataset.m]),
   noteOff: (b) => { const nid = Number(b.closest('[data-m]').dataset.m); ask('Remove this message?', '<small>It goes away from the app too.</small>', 'Remove', async () => { await call('noticeOff', { nid }); note('Removed'); }, { red: true }); },
@@ -336,5 +350,5 @@ for (const ev of ['dragover', 'dragleave', 'drop']) document.addEventListener(ev
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('[data-busy]')) shut(); });
 document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && !e.target.src.endsWith('none.svg')) e.target.src = 'img/none.svg'; }, true);
 // Fresh numbers by themselves, but never while something is being typed.
-setInterval(() => { if (token && !document.hidden && !$('#over').innerHTML && ['Overview', 'Users', 'Rooms', 'Withdraw'].includes(S.page) && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) show().catch(() => {}); }, 8000);
+setInterval(() => { if (token && !document.hidden && !$('#over').innerHTML && ['Overview', 'Users', 'Rooms', 'Withdraw', 'Complaints'].includes(S.page) && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) show().catch(() => {}); }, 8000);
 token ? show().catch((e) => { if (token) { frame('', `<div class="card empty">${esc(e.message)}</div>`); } }) : enter();
