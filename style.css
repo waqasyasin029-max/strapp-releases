@@ -70,3 +70,5 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:60
 .why{align-self:flex-start;padding:10px 14px;border-radius:14px;background:#FDE7EC;display:flex;flex-direction:column;gap:3px;overflow-wrap:anywhere}.why b{color:#B4232C}.why.free{background:#DDF5E5}.why.free b{color:#14703A}
 
 .ready{justify-content:center;gap:8px;background:var(--tint)}.ready .btn{align-self:flex-start}
+
+.posts{display:grid;gap:12px;max-height:60vh;overflow:auto}.post{border:1px solid #eee5f0;border-radius:12px;padding:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.post small,.post p{flex:1 0 100%;margin:0;overflow-wrap:anywhere}.post img{width:92px;height:92px;object-fit:cover;border-radius:8px}
