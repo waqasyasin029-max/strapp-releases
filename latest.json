@@ -1,6 +1,7 @@
 {
-  "build": 17,
-  "version": "0.13.0",
-  "notes": "Asli account: phone number aur password se. Coins, VIP aur items ab server par, dashboard se control. Naye gifts aur items khud aa jayenge. Ek baar login karna parega aur coins 0 se shuru honge.",
-  "apk": "strapp-0.13.0.apk"
+  "build": 18,
+  "version": "0.14.0",
+  "notes": "New Me screen with Wallet, one Create page for audio and video, choose your own ID with coins, moving frames for everyone in the room, messages from STRAPP in Activity, reports and Help Desk answers, better security",
+  "apk": "strapp-0.14.0.apk",
+  "sha256": "3e690dcc540c78bc7317249263ca9d16bad8c3ce1abb0f4f3819a0443e216609"
 }
