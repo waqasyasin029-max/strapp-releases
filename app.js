@@ -2,6 +2,8 @@
 if (window.top !== window) { document.documentElement.textContent = ''; throw new Error('not inside another page'); } // no look-alike around the dashboard
 const SERVER = 'https://gjmhtrriqsizitxbgrty.supabase.co/functions/v1/strapp-admin'; // the one address to change for a new server
 const CARE = 'https://gjmhtrriqsizitxbgrty.supabase.co/functions/v1/strapp-complaints'; // complaints
+// Where an agency works. The first ten are the countries of the app.
+const REGIONS = ['Pakistan', 'Saudi Arabia', 'UAE', 'United States', 'United Kingdom', 'India', 'Turkey', 'Egypt', 'Germany', 'Canada', 'Bangladesh', 'Nepal', 'Indonesia', 'Qatar', 'Kuwait', 'Oman', 'Bahrain', 'All regions'];
 const AGENCY = 'https://gjmhtrriqsizitxbgrty.supabase.co/functions/v1/strapp-agencies'; // making and looking after agencies
 const POSTS = 'https://gjmhtrriqsizitxbgrty.supabase.co/functions/v1/strapp-posts'; // Moments of one person
 const DROP = 'https://gjmhtrriqsizitxbgrty.supabase.co/functions/v1/strapp-drop'; // takes a bad room background away
@@ -138,7 +140,9 @@ const pages = {
       return frame('<button class="btn" data-do="agRates">Change</button>', `${top}<div class="cols">${t('agency', 'Agency owner')}${t('host', 'Host')}</div><small>The app shows this to owners and hosts. Nothing is paid by itself.</small>`);
     }
     if (st === 'Waiting') return frame('', `${top}${d.list.map((g) => `<article class="card care" data-a="${esc(g.id)}"><div class="head"><span class="who">${face(g.avatar)}<span><b>${esc(g.name)}</b><small>${esc(g.country)}, asked ${when(g.at)}</small></span></span></div><div class="carewho">${who(g.asker, 'Wants to own it')}${who(g.bd, 'Admin or BD')}</div><div>${[['Real name', g.details.real], ['Phone', g.details.phone], ['Address', g.details.address]].filter((x) => x[1]).map(([a, b]) => `<div class="fact"><span>${a}</span><b>${esc(b)}</b></div>`).join('')}</div><div class="row"><button class="btn s bad" data-do="agNo">Refuse</button><button class="btn s" data-do="agYes">Accept</button></div></article>`).join('') || '<div class="card"><p class="empty">No requests are waiting</p></div>'}`);
-    frame('<button class="btn" data-do="agNew">Create agency</button>', `${top}<div class="card tw">${d.list.length ? `<table><thead><tr><th>Agency</th><th>Owner</th><th>People</th><th>Today</th><th>This month</th><th>Commission</th><th></th></tr></thead><tbody>${d.list.map((g) => `<tr data-a="${esc(g.id)}"><td><span class="who">${face(g.avatar)}<span><b>${esc(g.name)}</b><small>ID ${esc(g.id)}${g.country ? ', ' + esc(g.country) : ''}</small></span></span></td><td>${who(g.owner, 'Owner')}</td><td>${n(g.members)}</td><td>${money('diamonds', n(g.today))}</td><td>${money('diamonds', n(g.month))}</td><td>${money('diamonds', n(share(d.rates.agency, g.month)))}</td><td><button class="btn two s" data-do="agOpen">Open</button></td></tr>`).join('')}</tbody></table>` : '<p class="empty">No agency yet. Create the first one.</p>'}</div>`);
+    const regions = [...new Set(d.list.map((g) => g.country).filter(Boolean))].sort(); if (S.areg && !regions.includes(S.areg)) S.areg = '';
+    const shown = d.list.filter((g) => !S.areg || g.country === S.areg);
+    frame('<button class="btn" data-do="agNew">Create agency</button>', `<div class="caretabs">${top}${regions.length > 1 ? tabs([['', 'Every region'], ...regions.map((r) => [r, `${r} ${d.list.filter((g) => g.country === r).length}`])], S.areg || '', 'areg') : ''}</div><div class="card tw">${d.list.length ? `<table><thead><tr><th>Agency</th><th>Region</th><th>Owner</th><th>People</th><th>Today</th><th>This month</th><th>Commission</th><th></th></tr></thead><tbody>${shown.map((g) => `<tr data-a="${esc(g.id)}"><td><span class="who">${face(g.avatar)}<span><b>${esc(g.name)}</b><small>ID ${esc(g.id)}</small></span></span></td><td>${esc(g.country || '-')}</td><td>${who(g.owner, 'Owner')}</td><td>${n(g.members)}</td><td>${money('diamonds', n(g.today))}</td><td>${money('diamonds', n(g.month))}</td><td>${money('diamonds', n(share(d.rates.agency, g.month)))}</td><td><button class="btn two s" data-do="agOpen">Open</button></td></tr>`).join('')}</tbody></table>` : '<p class="empty">No agency yet. Create the first one.</p>'}</div>`);
   },
   async Complaints() {
     const st = S.ctab ??= 'New', kinds = KINDS_C.find(([k]) => k === (S.ckind ??= 'All'))[2], { complaints: list, counts } = await call('list', { status: st, kinds }, CARE);
@@ -283,8 +287,8 @@ const ready = () => { if ($('[data-busy]')) throw new Error('Wait until the file
 /// Makes an agency, or changes one.
 function agForm(g) {
   let blob = null;
-  const f = ask(g ? 'Change agency' : 'Create agency', `<label class="drop agpic"><input type="file" accept="image/png,image/webp,image/jpeg"><img src="${esc(pic(g?.avatar ?? 'avatar6.jpg'))}" alt=""><span><b>Picture</b><small>Tap to choose, it is cut to a square</small></span></label>${field('Agency name', 'name', g?.name, 'maxlength="30" required')}${field('Country', 'country', g?.country ?? 'Pakistan', 'maxlength="40"')}${g ? '' : field('ID of the owner', 'person', '', 'inputmode="numeric" maxlength="12" required')}`, g ? 'Save' : 'Create', async (f) => {
-    const more = { name: f.elements.name.value.trim(), country: f.country.value.trim(), ...(blob ? { avatar: await send('picture', blob) } : {}) };
+  const f = ask(g ? 'Change agency' : 'Create agency', `<label class="drop agpic"><input type="file" accept="image/png,image/webp,image/jpeg"><img src="${esc(pic(g?.avatar ?? 'avatar6.jpg'))}" alt=""><span><b>Picture</b><small>Tap to choose, it is cut to a square</small></span></label>${field('Agency name', 'name', g?.name, 'maxlength="30" required')}<label class="f">Region<select name="country" required>${g?.country ? '' : '<option value="">Choose the region</option>'}${[...new Set([...(g?.country ? [g.country] : []), ...REGIONS])].map((r) => `<option ${r === g?.country ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>${g ? '' : field('ID of the owner', 'person', '', 'inputmode="numeric" maxlength="12" required')}`, g ? 'Save' : 'Create', async (f) => {
+    const more = { name: f.elements.name.value.trim(), country: f.elements.country.value, ...(blob ? { avatar: await send('picture', blob) } : {}) };
     await (g ? call('edit', { id: g.id, ...more }, AGENCY) : call('make', { person: f.person.value.trim(), ...more }, AGENCY)); if (!g) S.atab = 'Open'; note(g ? 'Saved' : 'The agency is open. Its owner got a message');
   });
   $('.agpic input', f).onchange = (e) => run(async () => {
@@ -321,6 +325,7 @@ const doing = {
   test: (b, id) => { const on = b.getAttribute('aria-checked') !== 'true'; if (!on) return call('set', { id, unlimited: false }).then(show); ask('Make this a test account?', '<small>Coins, diamonds and silver never run out for this user. Use it only for testing.</small>', 'Make test account', () => call('set', { id, unlimited: true })); },
   ctab: (b) => { S.ctab = b.dataset.k; scrollTo(0, 0); return show(); }, ckind: (b) => { S.ckind = b.dataset.k; scrollTo(0, 0); return show(); },
   careMove: async (b) => { const c = S.data.care[b.closest('[data-c]').dataset.c], old = c.status, k = b.dataset.k, go = (status) => call('answer', { id: c.id, status }, CARE).then(show); await go(k); note(`Complaint #${c.id} is now in ${k}`, () => go(old)); },
+  areg: (b) => { S.areg = b.dataset.k; return show(); },
   atab: (b) => { S.atab = b.dataset.k; return show(); },
   agNew: () => agForm(),
   agEdit: () => agForm(S.ag),
